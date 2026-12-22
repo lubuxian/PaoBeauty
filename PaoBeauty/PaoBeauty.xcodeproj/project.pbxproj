@@ -1,0 +1,481 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		F10001000000000000000001 /* main.m in Sources */ = {isa = PBXBuildFile; fileRef = F10002000000000000000001 /* main.m */; };
+		F10001000000000000000002 /* PaoBeauty.pluginkit in Embed PlugIns */ = {isa = PBXBuildFile; fileRef = F10002000000000000000002 /* PaoBeauty.pluginkit */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		F10001000000000000000003 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F10002000000000000000003 /* Cocoa.framework */; };
+		F10001000000000000000004 /* main.m in Sources */ = {isa = PBXBuildFile; fileRef = F10002000000000000000004 /* main.m */; };
+		F10001000000000000000005 /* PaoBeautyPlugIn.m in Sources */ = {isa = PBXBuildFile; fileRef = F10002000000000000000005 /* PaoBeautyPlugIn.m */; };
+		F10001000000000000000006 /* PBVisionFaceAnalyzer.m in Sources */ = {isa = PBXBuildFile; fileRef = F10002000000000000000006 /* PBVisionFaceAnalyzer.m */; };
+		F10001000000000000000007 /* PBMetalRenderer.m in Sources */ = {isa = PBXBuildFile; fileRef = F10002000000000000000007 /* PBMetalRenderer.m */; };
+		F10001000000000000000008 /* PaoBeauty.metal in Sources */ = {isa = PBXBuildFile; fileRef = F10002000000000000000008 /* PaoBeauty.metal */; };
+		F10001000000000000000009 /* PaoBeauty.metal in Resources */ = {isa = PBXBuildFile; fileRef = F10002000000000000000008 /* PaoBeauty.metal */; };
+		F10001000000000000000010 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F10002000000000000000010 /* Foundation.framework */; };
+		F10001000000000000000011 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F10002000000000000000011 /* Metal.framework */; };
+		F10001000000000000000012 /* Vision.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F10002000000000000000012 /* Vision.framework */; };
+		F10001000000000000000013 /* CoreImage.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F10002000000000000000013 /* CoreImage.framework */; };
+		F10001000000000000000014 /* CoreMedia.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F10002000000000000000014 /* CoreMedia.framework */; };
+		F10001000000000000000015 /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F10002000000000000000015 /* CoreGraphics.framework */; };
+		F10001000000000000000016 /* IOSurface.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F10002000000000000000016 /* IOSurface.framework */; };
+		F10001000000000000000017 /* FxPlug.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F10002000000000000000017 /* FxPlug.framework */; };
+		F10001000000000000000018 /* PluginManager.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F10002000000000000000018 /* PluginManager.framework */; };
+		F10001000000000000000019 /* FxPlug.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = F10002000000000000000017 /* FxPlug.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		F10001000000000000000020 /* PluginManager.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = F10002000000000000000018 /* PluginManager.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		F10001000000000000000021 /* PBOneEuroFilter.m in Sources */ = {isa = PBXBuildFile; fileRef = F10002000000000000000030 /* PBOneEuroFilter.m */; };
+		F10001000000000000000022 /* PBFaceGeometry.m in Sources */ = {isa = PBXBuildFile; fileRef = F10002000000000000000032 /* PBFaceGeometry.m */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		F10003000000000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = F10009000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = F10007000000000000000002;
+			remoteInfo = "PaoBeauty XPC Service";
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		F10004000000000000000001 /* Embed PlugIns */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				F10001000000000000000002 /* PaoBeauty.pluginkit in Embed PlugIns */,
+			);
+			name = "Embed PlugIns";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F10004000000000000000002 /* Embed Frameworks */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				F10001000000000000000019 /* FxPlug.framework in Embed Frameworks */,
+				F10001000000000000000020 /* PluginManager.framework in Embed Frameworks */,
+			);
+			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		F10002000000000000000000 /* PaoBeauty.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PaoBeauty.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		F10002000000000000000001 /* main.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = main.m; sourceTree = "<group>"; };
+		F10002000000000000000002 /* PaoBeauty.pluginkit */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PaoBeauty.pluginkit; sourceTree = BUILT_PRODUCTS_DIR; };
+		F10002000000000000000003 /* Cocoa.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Cocoa.framework; path = System/Library/Frameworks/Cocoa.framework; sourceTree = SDKROOT; };
+		F10002000000000000000004 /* main.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = main.m; sourceTree = "<group>"; };
+		F10002000000000000000005 /* PaoBeautyPlugIn.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PaoBeautyPlugIn.m; sourceTree = "<group>"; };
+		F10002000000000000000006 /* PBVisionFaceAnalyzer.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PBVisionFaceAnalyzer.m; sourceTree = "<group>"; };
+		F10002000000000000000007 /* PBMetalRenderer.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PBMetalRenderer.m; sourceTree = "<group>"; };
+		F10002000000000000000008 /* PaoBeauty.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; path = PaoBeauty.metal; sourceTree = "<group>"; };
+		F10002000000000000000010 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = System/Library/Frameworks/Foundation.framework; sourceTree = SDKROOT; };
+		F10002000000000000000011 /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
+		F10002000000000000000012 /* Vision.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Vision.framework; path = System/Library/Frameworks/Vision.framework; sourceTree = SDKROOT; };
+		F10002000000000000000013 /* CoreImage.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreImage.framework; path = System/Library/Frameworks/CoreImage.framework; sourceTree = SDKROOT; };
+		F10002000000000000000014 /* CoreMedia.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreMedia.framework; path = System/Library/Frameworks/CoreMedia.framework; sourceTree = SDKROOT; };
+		F10002000000000000000015 /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
+		F10002000000000000000016 /* IOSurface.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = IOSurface.framework; path = System/Library/Frameworks/IOSurface.framework; sourceTree = SDKROOT; };
+		F10002000000000000000017 /* FxPlug.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = FxPlug.framework; path = /Library/Developer/Frameworks/FxPlug.framework; sourceTree = "<absolute>"; };
+		F10002000000000000000018 /* PluginManager.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = PluginManager.framework; path = /Library/Developer/Frameworks/PluginManager.framework; sourceTree = "<absolute>"; };
+		F10002000000000000000021 /* PBParameters.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PBParameters.h; sourceTree = "<group>"; };
+		F10002000000000000000022 /* PBFaceTypes.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PBFaceTypes.h; sourceTree = "<group>"; };
+		F10002000000000000000023 /* PBFaceAnalyzer.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PBFaceAnalyzer.h; sourceTree = "<group>"; };
+		F10002000000000000000024 /* PBVisionFaceAnalyzer.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PBVisionFaceAnalyzer.h; sourceTree = "<group>"; };
+		F10002000000000000000025 /* PBMetalRenderer.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PBMetalRenderer.h; sourceTree = "<group>"; };
+		F10002000000000000000026 /* PaoBeautyPlugIn.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PaoBeautyPlugIn.h; sourceTree = "<group>"; };
+		F10002000000000000000027 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		F10002000000000000000028 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		F10002000000000000000029 /* SandboxEntitlements.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = SandboxEntitlements.entitlements; sourceTree = "<group>"; };
+		F10002000000000000000030 /* PBOneEuroFilter.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PBOneEuroFilter.m; sourceTree = "<group>"; };
+		F10002000000000000000031 /* PBOneEuroFilter.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PBOneEuroFilter.h; sourceTree = "<group>"; };
+		F10002000000000000000032 /* PBFaceGeometry.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PBFaceGeometry.m; sourceTree = "<group>"; };
+		F10002000000000000000033 /* PBFaceGeometry.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PBFaceGeometry.h; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		F10005000000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F10001000000000000000003 /* Cocoa.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F10005000000000000000002 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F10001000000000000000010 /* Foundation.framework in Frameworks */,
+				F10001000000000000000011 /* Metal.framework in Frameworks */,
+				F10001000000000000000012 /* Vision.framework in Frameworks */,
+				F10001000000000000000013 /* CoreImage.framework in Frameworks */,
+				F10001000000000000000014 /* CoreMedia.framework in Frameworks */,
+				F10001000000000000000015 /* CoreGraphics.framework in Frameworks */,
+				F10001000000000000000016 /* IOSurface.framework in Frameworks */,
+				F10001000000000000000017 /* FxPlug.framework in Frameworks */,
+				F10001000000000000000018 /* PluginManager.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		F10006000000000000000000 = {
+			isa = PBXGroup;
+			children = (
+				F10006000000000000000001 /* Core */,
+				F10006000000000000000002 /* Vision */,
+				F10006000000000000000003 /* Render */,
+				F10006000000000000000004 /* Shaders */,
+				F10006000000000000000005 /* Plugin */,
+				F10006000000000000000006 /* WrapperApp */,
+				F10006000000000000000007 /* Frameworks */,
+				F10006000000000000000008 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		F10006000000000000000001 /* Core */ = {
+			isa = PBXGroup;
+			children = (
+				F10002000000000000000021 /* PBParameters.h */,
+				F10002000000000000000022 /* PBFaceTypes.h */,
+			);
+			path = Core;
+			sourceTree = "<group>";
+		};
+		F10006000000000000000002 /* Vision */ = {
+			isa = PBXGroup;
+			children = (
+				F10002000000000000000023 /* PBFaceAnalyzer.h */,
+				F10002000000000000000031 /* PBOneEuroFilter.h */,
+				F10002000000000000000030 /* PBOneEuroFilter.m */,
+				F10002000000000000000033 /* PBFaceGeometry.h */,
+				F10002000000000000000032 /* PBFaceGeometry.m */,
+				F10002000000000000000024 /* PBVisionFaceAnalyzer.h */,
+				F10002000000000000000006 /* PBVisionFaceAnalyzer.m */,
+			);
+			path = Vision;
+			sourceTree = "<group>";
+		};
+		F10006000000000000000003 /* Render */ = {
+			isa = PBXGroup;
+			children = (
+				F10002000000000000000025 /* PBMetalRenderer.h */,
+				F10002000000000000000007 /* PBMetalRenderer.m */,
+			);
+			path = Render;
+			sourceTree = "<group>";
+		};
+		F10006000000000000000004 /* Shaders */ = {
+			isa = PBXGroup;
+			children = (
+				F10002000000000000000008 /* PaoBeauty.metal */,
+			);
+			path = Shaders;
+			sourceTree = "<group>";
+		};
+		F10006000000000000000005 /* Plugin */ = {
+			isa = PBXGroup;
+			children = (
+				F10002000000000000000004 /* main.m */,
+				F10002000000000000000026 /* PaoBeautyPlugIn.h */,
+				F10002000000000000000005 /* PaoBeautyPlugIn.m */,
+				F10002000000000000000027 /* Info.plist */,
+			);
+			path = Plugin;
+			sourceTree = "<group>";
+		};
+		F10006000000000000000006 /* WrapperApp */ = {
+			isa = PBXGroup;
+			children = (
+				F10002000000000000000001 /* main.m */,
+				F10002000000000000000028 /* Info.plist */,
+				F10002000000000000000029 /* SandboxEntitlements.entitlements */,
+			);
+			path = WrapperApp;
+			sourceTree = "<group>";
+		};
+		F10006000000000000000007 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				F10002000000000000000003 /* Cocoa.framework */,
+				F10002000000000000000010 /* Foundation.framework */,
+				F10002000000000000000011 /* Metal.framework */,
+				F10002000000000000000012 /* Vision.framework */,
+				F10002000000000000000013 /* CoreImage.framework */,
+				F10002000000000000000014 /* CoreMedia.framework */,
+				F10002000000000000000015 /* CoreGraphics.framework */,
+				F10002000000000000000016 /* IOSurface.framework */,
+				F10002000000000000000017 /* FxPlug.framework */,
+				F10002000000000000000018 /* PluginManager.framework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		F10006000000000000000008 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				F10002000000000000000000 /* PaoBeauty.app */,
+				F10002000000000000000002 /* PaoBeauty.pluginkit */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		F10007000000000000000001 /* PaoBeauty */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F10010000000000000000001 /* Build configuration list for PBXNativeTarget "PaoBeauty" */;
+			buildPhases = (
+				F10008000000000000000001 /* Sources */,
+				F10005000000000000000001 /* Frameworks */,
+				F10004000000000000000001 /* Embed PlugIns */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				F10011000000000000000001 /* PBXTargetDependency */,
+			);
+			name = PaoBeauty;
+			productName = PaoBeauty;
+			productReference = F10002000000000000000000 /* PaoBeauty.app */;
+			productType = "com.apple.product-type.application";
+		};
+		F10007000000000000000002 /* PaoBeauty XPC Service */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F10010000000000000000002 /* Build configuration list for PBXNativeTarget "PaoBeauty XPC Service" */;
+			buildPhases = (
+				F10008000000000000000002 /* Sources */,
+				F10005000000000000000002 /* Frameworks */,
+				F10012000000000000000001 /* Resources */,
+				F10004000000000000000002 /* Embed Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = "PaoBeauty XPC Service";
+			productName = PaoBeauty;
+			productReference = F10002000000000000000002 /* PaoBeauty.pluginkit */;
+			productType = "com.apple.product-type.xpc-service";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		F10009000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 1600;
+			};
+			buildConfigurationList = F10010000000000000000000 /* Build configuration list for PBXProject "PaoBeauty" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = zh_CN;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				zh_CN,
+				en,
+			);
+			mainGroup = F10006000000000000000000;
+			productRefGroup = F10006000000000000000008 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				F10007000000000000000001 /* PaoBeauty */,
+				F10007000000000000000002 /* PaoBeauty XPC Service */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		F10012000000000000000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F10001000000000000000009 /* PaoBeauty.metal in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		F10008000000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F10001000000000000000001 /* main.m in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F10008000000000000000002 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F10001000000000000000004 /* main.m in Sources */,
+				F10001000000000000000005 /* PaoBeautyPlugIn.m in Sources */,
+				F10001000000000000000021 /* PBOneEuroFilter.m in Sources */,
+				F10001000000000000000022 /* PBFaceGeometry.m in Sources */,
+				F10001000000000000000006 /* PBVisionFaceAnalyzer.m in Sources */,
+				F10001000000000000000007 /* PBMetalRenderer.m in Sources */,
+				F10001000000000000000008 /* PaoBeauty.metal in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		F10011000000000000000001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = F10007000000000000000002 /* PaoBeauty XPC Service */;
+			targetProxy = F10003000000000000000001 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		F10013000000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_MODULES = YES;
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				SDKROOT = macosx;
+				ARCHS = arm64;
+			};
+			name = Debug;
+		};
+		F10013000000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_MODULES = YES;
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				SDKROOT = macosx;
+				ARCHS = arm64;
+			};
+			name = Release;
+		};
+		F10013000000000000000003 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = WrapperApp/SandboxEntitlements.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				INFOPLIST_FILE = WrapperApp/Info.plist;
+				PRODUCT_BUNDLE_IDENTIFIER = com.cosmosfilm.paobeauty;
+				PRODUCT_NAME = PaoBeauty;
+				WRAPPER_EXTENSION = app;
+			};
+			name = Debug;
+		};
+		F10013000000000000000004 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = WrapperApp/SandboxEntitlements.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				INFOPLIST_FILE = WrapperApp/Info.plist;
+				PRODUCT_BUNDLE_IDENTIFIER = com.cosmosfilm.paobeauty;
+				PRODUCT_NAME = PaoBeauty;
+				WRAPPER_EXTENSION = app;
+			};
+			name = Release;
+		};
+		F10013000000000000000005 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					/Library/Developer/SDKs/FxPlug.sdk/Library/Frameworks,
+					/Library/Developer/Frameworks,
+				);
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/Core",
+					"$(SRCROOT)/Vision",
+					"$(SRCROOT)/Render",
+					"$(SRCROOT)/Plugin",
+				);
+				INFOPLIST_FILE = Plugin/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.cosmosfilm.paobeauty.fxplug;
+				PRODUCT_NAME = PaoBeauty;
+				WRAPPER_EXTENSION = pluginkit;
+			};
+			name = Debug;
+		};
+		F10013000000000000000006 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					/Library/Developer/SDKs/FxPlug.sdk/Library/Frameworks,
+					/Library/Developer/Frameworks,
+				);
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/Core",
+					"$(SRCROOT)/Vision",
+					"$(SRCROOT)/Render",
+					"$(SRCROOT)/Plugin",
+				);
+				INFOPLIST_FILE = Plugin/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.cosmosfilm.paobeauty.fxplug;
+				PRODUCT_NAME = PaoBeauty;
+				WRAPPER_EXTENSION = pluginkit;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		F10010000000000000000000 /* Build configuration list for PBXProject "PaoBeauty" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F10013000000000000000001 /* Debug */,
+				F10013000000000000000002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		F10010000000000000000001 /* Build configuration list for PBXNativeTarget "PaoBeauty" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F10013000000000000000003 /* Debug */,
+				F10013000000000000000004 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		F10010000000000000000002 /* Build configuration list for PBXNativeTarget "PaoBeauty XPC Service" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F10013000000000000000005 /* Debug */,
+				F10013000000000000000006 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+	};
+	rootObject = F10009000000000000000001 /* Project object */;
+}

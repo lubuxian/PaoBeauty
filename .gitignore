@@ -1,0 +1,35 @@
+# Reference repository (read-only)
+_reference/
+
+# Build outputs & derived data
+build/
+DerivedData/
+*.xcarchive
+*.app
+*.pluginkit
+*.metallib
+
+# Never commit proprietary Apple framework binaries
+PaoBeauty/Vendor/RuntimeFrameworks/
+*.framework/
+
+# Copied Apple placeholder media
+Templates/**/Drop Zone.tiff
+
+# macOS & Xcode metadata
+.DS_Store
+._*
+xcuserdata/
+*.xcuserdatad/
+*.xccheckout
+*.moved-aside
+*.xcuserstate
+
+# Local handoff notes & personal calibration/test assets (never commit)
+HANDOFF.md
+静帧测试/
+scripts/analyze_nonwarp_calibration.py
+scripts/analyze_reference_diff.py
+scripts/audit_reexports.py
+scripts/batch_analyze_warps.py
+scripts/make_calibration_probe.swift
