@@ -2,6 +2,8 @@
 #import "PBFaceAnalyzer.h"
 #import "PBVisionFaceAnalyzer.h"
 #import "PBMetalRenderer.h"
+#import "PBUpdateChecker.h"
+#import <AppKit/AppKit.h>
 #import <IOSurface/IOSurface.h>
 #import <Metal/Metal.h>
 #import <os/log.h>
@@ -391,12 +393,148 @@ static PBTextureMapping PBComputeTextureMapping(FxImageTile *srcTile,
                            @"形变遮罩视图"
                        ]
                     parameterFlags:kFxParameterFlag_DEFAULT] && ok;
+    NSString *currentVer = PBCurrentBundleVersionString([NSBundle bundleForClass:[self class]]);
+    NSString *initialStatus = [NSString stringWithFormat:@"v%@（点击下方检查更新）", currentVer];
+    ok = [api addStringParameterWithName:@"插件版本"
+                             parameterID:PBParamUpdateStatus
+                            defaultValue:initialStatus
+                          parameterFlags:(kFxParameterFlag_NOT_ANIMATABLE | kFxParameterFlag_DISABLED)] && ok;
+    ok = [api addPushButtonWithName:@"检查 / 一键更新"
+                        parameterID:PBParamCheckUpdate
+                           selector:@selector(checkForUpdatesAndLaunch)
+                     parameterFlags:kFxParameterFlag_NOT_ANIMATABLE] && ok;
     ok = [api endParameterSubGroup] && ok;
 
     if (!ok) {
         return PBFail(error, kFxError_InvalidParameter, @"Failed to register one or more PaoBeauty parameters.");
     }
+    [self refreshUpdateStatusInBackgroundIfNeeded];
     return YES;
+}
+
+static NSString *gPBUpdateStatusCache = nil;
+static CFAbsoluteTime gPBUpdateLastCheckTime = 0.0;
+static BOOL gPBUpdateCheckInFlight = NO;
+
+- (void)applyUpdateStatusText:(NSString *)statusText {
+    if (statusText.length == 0) return;
+    __weak PaoBeautyPlugIn *weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        PaoBeautyPlugIn *strongSelf = weakSelf;
+        if (!strongSelf || !strongSelf.apiManager) return;
+        id<FxCustomParameterActionAPI_v4> actionAPI =
+            [strongSelf.apiManager apiForProtocol:@protocol(FxCustomParameterActionAPI_v4)];
+        BOOL started = NO;
+        @try {
+            if (actionAPI) {
+                [actionAPI startAction:strongSelf];
+                started = YES;
+            }
+            id<FxParameterSettingAPI_v5> setAPI =
+                [strongSelf.apiManager apiForProtocol:@protocol(FxParameterSettingAPI_v5)];
+            if (setAPI) {
+                [setAPI setStringParameterValue:statusText toParameter:PBParamUpdateStatus];
+            }
+        } @catch (NSException *exception) {
+            os_log_error(PBPluginLog(), "Update status write skipped: %{public}@", exception.reason);
+        } @finally {
+            if (started && actionAPI) {
+                @try {
+                    [actionAPI endAction:strongSelf];
+                } @catch (NSException *exception) {
+                    (void)exception;
+                }
+            }
+        }
+    });
+}
+
+- (void)refreshUpdateStatusInBackgroundIfNeeded {
+    // Only run background check in real FxPlug host (never in offline unit tests without setting API)
+    if (![_apiManager apiForProtocol:@protocol(FxParameterSettingAPI_v5)] &&
+        ![_apiManager apiForProtocol:@protocol(FxCustomParameterActionAPI_v4)]) {
+        return;
+    }
+
+    CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+    NSString *cached = nil;
+    BOOL shouldFetch = NO;
+    @synchronized ([PaoBeautyPlugIn class]) {
+        if (gPBUpdateStatusCache.length > 0 && (now - gPBUpdateLastCheckTime) < 1800.0) {
+            cached = gPBUpdateStatusCache;
+        } else if (!gPBUpdateCheckInFlight) {
+            gPBUpdateCheckInFlight = YES;
+            shouldFetch = YES;
+        }
+    }
+
+    if (cached) {
+        [self applyUpdateStatusText:cached];
+        return;
+    }
+    if (!shouldFetch) {
+        return;
+    }
+
+    NSString *currentVer = PBCurrentBundleVersionString([NSBundle bundleForClass:[self class]]);
+    __weak PaoBeautyPlugIn *weakSelf = self;
+    PBCheckLatestGitHubRelease(currentVer, ^(PBReleaseInfo * _Nullable info, BOOL hasUpdate, NSError * _Nullable error) {
+        NSString *status = nil;
+        if (info && !error) {
+            status = hasUpdate
+                ? [NSString stringWithFormat:@"发现新版本 v%@ · 点击下方一键更新", info.versionString]
+                : [NSString stringWithFormat:@"v%@ · 已是最新", currentVer];
+        }
+        @synchronized ([PaoBeautyPlugIn class]) {
+            gPBUpdateCheckInFlight = NO;
+            if (status.length > 0) {
+                gPBUpdateStatusCache = status;
+                gPBUpdateLastCheckTime = CFAbsoluteTimeGetCurrent();
+            }
+        }
+        if (status.length > 0) {
+            [weakSelf applyUpdateStatusText:status];
+        }
+    });
+}
+
+- (void)checkForUpdatesAndLaunch {
+    NSString *cached = nil;
+    @synchronized ([PaoBeautyPlugIn class]) {
+        cached = gPBUpdateStatusCache;
+    }
+    if (cached.length > 0) {
+        id<FxParameterSettingAPI_v5> setAPI =
+            [_apiManager apiForProtocol:@protocol(FxParameterSettingAPI_v5)];
+        if (setAPI) {
+            @try {
+                [setAPI setStringParameterValue:cached toParameter:PBParamUpdateStatus];
+            } @catch (NSException *exception) {
+                (void)exception;
+            }
+        }
+    }
+
+    // Resolve enclosing PaoBeauty.app (pluginkit -> PlugIns -> Contents -> PaoBeauty.app)
+    NSURL *pluginURL = [NSBundle bundleForClass:[self class]].bundleURL;
+    NSURL *appURL = pluginURL.URLByDeletingLastPathComponent.URLByDeletingLastPathComponent.URLByDeletingLastPathComponent;
+    if (![appURL.pathExtension isEqualToString:@"app"] ||
+        ![[NSFileManager defaultManager] fileExistsAtPath:appURL.path]) {
+        appURL = [NSURL fileURLWithPath:@"/Applications/PaoBeauty.app"];
+    }
+
+    NSWorkspaceOpenConfiguration *config = [NSWorkspaceOpenConfiguration configuration];
+    config.activates = YES;
+    config.arguments = @[@"--check-update"];
+    [[NSWorkspace sharedWorkspace] openApplicationAtURL:appURL
+                                          configuration:config
+                                      completionHandler:^(NSRunningApplication * _Nullable app, NSError * _Nullable error) {
+        (void)app;
+        if (error) {
+            os_log_error(PBPluginLog(), "Failed to launch updater app: %{public}@", error.localizedDescription);
+            [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:PBGitHubReleasesPageURL]];
+        }
+    }];
 }
 
 - (BOOL)parameterChanged:(UInt32)paramID

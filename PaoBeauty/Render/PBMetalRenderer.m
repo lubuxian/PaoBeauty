@@ -387,6 +387,11 @@ static void PBDispatch2D(id<MTLComputeCommandEncoder> enc,
     uniforms.dstOriginUV = mapping.dstOriginUV;
     uniforms.dstStepU = mapping.dstStepU;
     uniforms.dstStepV = mapping.dstStepV;
+    float faceWidthHalfPx = localFace.hasFace
+        ? (localFace.faceWidth * (float)srcW * 0.5f)
+        : ((float)srcW * 0.12f);
+    float bilateralStep = fminf(2.4f, fmaxf(1.0f, faceWidthHalfPx / 115.0f));
+    uniforms.reservedF2 = simd_make_float2(bilateralStep, 0.0f);
 
     id<MTLCommandBuffer> cmd = [state.commandQueue commandBuffer];
     cmd.label = @"PaoBeauty Render";

@@ -44,7 +44,9 @@ enum {
 
     // 稳定与调试
     PBParamTemporalStabilize = 301, // 时域防抖平滑 (Bool, default YES)
-    PBParamDebugView         = 302  // 调试视图 (Popup, default 0)
+    PBParamDebugView         = 302, // 调试视图 (Popup, default 0)
+    PBParamUpdateStatus      = 303, // 插件版本状态 (Read-only String)
+    PBParamCheckUpdate       = 304  // 检查 / 一键更新 (Push Button)
 };
 
 typedef enum PBDebugViewMode {

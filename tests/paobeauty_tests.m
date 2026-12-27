@@ -15,6 +15,7 @@
 #import "PBFaceGeometry.h"
 #import "PBVisionFaceAnalyzer.h"
 #import "PBMetalRenderer.h"
+#import "PBUpdateChecker.h"
 #import "PaoBeautyPlugIn.h"
 
 static int gPassed = 0;
@@ -70,6 +71,12 @@ static void PBCheck(BOOL cond, const char *label, NSString *detail) {
 - (BOOL)addPopupMenuWithName:(NSString *)name parameterID:(UInt32)pid defaultValue:(UInt32)d
                  menuEntries:(NSArray<NSString *> *)entries parameterFlags:(FxParameterFlags)flags {
     (void)flags; _params[@(pid)] = @{@"kind": @"popup", @"name": name, @"default": @(d), @"entries": entries}; _values[@(pid)] = @(d); return YES;
+}
+- (BOOL)addStringParameterWithName:(NSString *)name parameterID:(UInt32)pid defaultValue:(NSString *)d parameterFlags:(FxParameterFlags)flags {
+    (void)flags; _params[@(pid)] = @{@"kind": @"string", @"name": name, @"default": d ?: @""}; _values[@(pid)] = d ?: @""; return YES;
+}
+- (BOOL)addPushButtonWithName:(NSString *)name parameterID:(UInt32)pid selector:(SEL)selector parameterFlags:(FxParameterFlags)flags {
+    (void)flags; _params[@(pid)] = @{@"kind": @"button", @"name": name, @"selector": NSStringFromSelector(selector)}; return YES;
 }
 - (BOOL)getFloatValue:(double *)v fromParameter:(UInt32)pid atTime:(CMTime)t {
     (void)t; NSNumber *n = _values[@(pid)]; if (!n) return NO; *v = n.doubleValue; return YES;
@@ -317,6 +324,8 @@ static void PBTestBeautyAlgorithms(PBMetalRenderer *renderer, id<MTLDevice> devi
     int diffOut = abs((int)out[(140 * w + 100) * 4 + 2] - (int)out[(140 * w + 101) * 4 + 2]);
     PBCheck(ok && diffOut < diffIn && diffOut >= 2, "algo.skin_smooth_preserves_pores",
             [NSString stringWithFormat:@"diffIn=%d diffOut=%d", diffIn, diffOut]);
+    PBCheck(ok && diffOut <= diffIn * 0.40, "algo.skin_smooth_strong_at_100",
+            [NSString stringWithFormat:@"diffIn=%d diffOut=%d (expect <= %.1f)", diffIn, diffOut, diffIn * 0.40]);
 
     // C. 祛黑眼圈: lifts dark tear trough, preserves 卧蚕 (row 113), keeps high-freq texture
     p = PBBeautyParamsDefault();
@@ -339,6 +348,11 @@ static void PBTestBeautyAlgorithms(PBMetalRenderer *renderer, id<MTLDevice> devi
             [NSString stringWithFormat:@"hfIn=%.1f hfOut=%.1f", dcHfIn, dcHfOut]);
     PBCheck(wocanDelta <= 1, "algo.dark_circle_protects_wocan",
             [NSString stringWithFormat:@"wocanDelta=%d", wocanDelta]);
+    // Healthy skin pixel inside right-eye dark-circle crescent (deficit == 0) must stay untouched
+    size_t healthyDcIdx = (124 * w + 150) * 4;
+    int healthyDcDelta = abs((int)out[healthyDcIdx+2] - (int)src[healthyDcIdx+2]);
+    PBCheck(healthyDcDelta <= 1, "algo.dark_circle_zero_change_on_healthy_skin",
+            [NSString stringWithFormat:@"healthyDcDelta=%d", healthyDcDelta]);
 
     // D. 白牙: whitens yellowish tooth pixel, does NOT whiten red/pink tongue
     p = PBBeautyParamsDefault();
@@ -353,6 +367,31 @@ static void PBTestBeautyAlgorithms(PBMetalRenderer *renderer, id<MTLDevice> devi
             [NSString stringWithFormat:@"toothB: %u -> %u", src[toothIdx+0], out[toothIdx+0]]);
     PBCheck(tongueDelta <= 2, "algo.teeth_whiten_excludes_red_tongue",
             [NSString stringWithFormat:@"tongueDelta=%d", tongueDelta]);
+    BOOL yellowToothNoCast = (out[toothIdx+0] <= out[toothIdx+2] + 3) && (out[toothIdx+0] <= out[toothIdx+1] + 3);
+    // Also verify neutral grey-white teeth (165, 165, 165) stay neutral when brightened at 100
+    for (size_t y = 170; y <= 180; y++) {
+        for (size_t x = 115; x <= 127; x++) {
+            size_t idx = y * bpr + x * 4;
+            src[idx + 0] = 165; src[idx + 1] = 165; src[idx + 2] = 165; src[idx + 3] = 255;
+        }
+    }
+    [inTex replaceRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0 withBytes:src bytesPerRow:bpr];
+    ok = [renderer renderFromTexture:inTex toTexture:outTex deviceRegistryID:device.registryID params:p face:&face error:&err];
+    [outTex getBytes:out bytesPerRow:bpr fromRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0];
+    BOOL neutralToothNoCast = ok && (out[toothIdx+0] > 170) &&
+                              (out[toothIdx+0] <= out[toothIdx+2] + 3) &&
+                              (out[toothIdx+0] <= out[toothIdx+1] + 3);
+    PBCheck(yellowToothNoCast && neutralToothNoCast, "algo.teeth_whiten_no_blue_purple_cast",
+            [NSString stringWithFormat:@"yellowOk=%d neutral=(R=%u,G=%u,B=%u)",
+             yellowToothNoCast, out[toothIdx+2], out[toothIdx+1], out[toothIdx+0]]);
+    // Restore original yellowish teeth for subsequent tests
+    for (size_t y = 170; y <= 180; y++) {
+        for (size_t x = 115; x <= 127; x++) {
+            size_t idx = y * bpr + x * 4;
+            src[idx + 0] = 178; src[idx + 1] = 218; src[idx + 2] = 228; src[idx + 3] = 255;
+        }
+    }
+    [inTex replaceRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0 withBytes:src bytesPerRow:bpr];
 
     // E. 美白: lifts skin luminance without clipping
     p = PBBeautyParamsDefault();
@@ -761,13 +800,26 @@ int main(int argc, const char *argv[]) {
         NSDictionary *midMeta = host.params[@(PBParamMidCourt)];
         NSDictionary *hairMeta = host.params[@(PBParamHairline)];
         NSDictionary *shortMeta = host.params[@(PBParamShortFace)];
-        PBCheck(addOK && host.depth == 0 && host.groups.count == 3 && host.params.count == 23 &&
+        PBCheck(addOK && host.depth == 0 && host.groups.count == 3 && host.params.count == 25 &&
+                host.params[@(PBParamUpdateStatus)] != nil && host.params[@(PBParamCheckUpdate)] != nil &&
                 [expandMeta[@"min"] doubleValue] == -100.0 && [expandMeta[@"max"] doubleValue] == 100.0 &&
                 [expandMeta[@"default"] doubleValue] == 0.0 && [featherMeta[@"default"] doubleValue] == 55.0 &&
                 [narrowMeta[@"min"] doubleValue] == -50.0 && [narrowMeta[@"max"] doubleValue] == 50.0 &&
                 [midMeta[@"min"] doubleValue] == -50.0 && [hairMeta[@"max"] doubleValue] == 50.0 &&
                 [shortMeta[@"min"] doubleValue] == 0.0 && [shortMeta[@"max"] doubleValue] == 100.0,
-                "plugin.3_groups_23_params", err.localizedDescription);
+                "plugin.3_groups_25_params", err.localizedDescription);
+
+        // 1a. GitHub updater semver compare & JSON parser
+        BOOL cmpOK = (PBCompareVersionStrings(@"v1.0.1", @"1.0.0") == NSOrderedDescending) &&
+                     (PBCompareVersionStrings(@"v1.10.0", @"v1.2.0") == NSOrderedDescending) &&
+                     (PBCompareVersionStrings(@"v1.0.1", @"1.0.1") == NSOrderedSame) &&
+                     (PBCompareVersionStrings(@"1.0.0", @"v1.0.1") == NSOrderedAscending);
+        NSString *sampleJSON = @"{\"tag_name\":\"v1.0.2\",\"name\":\"PaoBeauty v1.0.2\",\"body\":\"Bug fixes\",\"html_url\":\"https://github.com/lubuxian/PaoBeauty/releases/tag/v1.0.2\"}";
+        NSError *parseErr = nil;
+        PBReleaseInfo *rel = PBParseGitHubReleaseJSON([sampleJSON dataUsingEncoding:NSUTF8StringEncoding], &parseErr);
+        PBCheck(cmpOK && rel != nil && [rel.versionString isEqualToString:@"1.0.2"] &&
+                [rel.tarballURL.absoluteString containsString:@"v1.0.2.tar.gz"],
+                "updater.semver_compare_and_json_parse", parseErr.localizedDescription);
 
         // 1b. parameterChanged: must immediately bump stateRevision and invalidate cached pluginState
         NSData *st0 = nil, *st1 = nil, *stReset = nil;

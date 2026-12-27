@@ -2,7 +2,7 @@
 """Generate and validate the PaoBeauty (虚空光脸) Final Cut Pro .moef template.
 
 No Apple Motion GUI is required. Completely omits redundant Rig header rows so
-Final Cut Pro displays only the 23 clean functional parameters directly.
+Final Cut Pro displays only the 25 clean functional parameters directly.
 """
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ DROP_ZONE_SRC = Path(
 )
 
 PLUGIN_UUID = "E7B34D92-81F5-4A6C-9D20-3F6E1C85A4B8"
-PLUGIN_VERSION = "1.0.0"
+PLUGIN_VERSION = "1.0.1"
 
 MOEF_XML = f"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE ozxmlscene>
@@ -123,6 +123,8 @@ MOEF_XML = f"""<?xml version="1.0" encoding="UTF-8"?>
 \t\t\t<target object="710000005" channel="./200/206" name="遮罩羽化" />
 \t\t\t<target object="710000005" channel="./300/301" name="时域防抖平滑" />
 \t\t\t<target object="710000005" channel="./300/302" name="调试视图" />
+\t\t\t<target object="710000005" channel="./300/303" name="插件版本" />
+\t\t\t<target object="710000005" channel="./300/304" name="检查 / 一键更新" />
 \t\t</publishSettings>
 \t\t<currentFrame>0 1 1 0</currentFrame>
 \t\t<currentObject>710000001</currentObject>
@@ -268,6 +270,10 @@ MOEF_XML = f"""<?xml version="1.0" encoding="UTF-8"?>
 \t\t\t\t\t<parameter name="稳定与调试" id="300" flags="8589938704">
 \t\t\t\t\t\t<parameter name="时域防抖平滑" id="301" flags="12901679120" default="1" value="1" />
 \t\t\t\t\t\t<parameter name="调试视图" id="302" flags="12901744656" default="0" value="0" />
+\t\t\t\t\t\t<parameter name="插件版本" id="303" flags="12901744656">
+\t\t\t\t\t\t\t<text>v1.0.1（点击下方检查更新）</text>
+\t\t\t\t\t\t</parameter>
+\t\t\t\t\t\t<parameter name="检查 / 一键更新" id="304" />
 \t\t\t\t\t</parameter>
 \t\t\t\t\t<parameter name="Mix" id="10001" flags="12884901888" default="1" value="1" />
 \t\t\t\t\t<parameter name="Flip" id="10002" flags="12889161760" default="0" value="0" />
@@ -511,8 +517,8 @@ def validate() -> None:
     by_id = dict(zip(ids, entities))
 
     targets = root.findall("./scene/publishSettings/target")
-    if len(targets) != 23:
-        raise ValueError(f"Expected exactly 23 clean publishSettings targets (zero headers), got {len(targets)}")
+    if len(targets) != 25:
+        raise ValueError(f"Expected exactly 25 clean publishSettings targets (zero headers), got {len(targets)}")
 
     for t in targets:
         obj_id = t.get("object")
@@ -538,7 +544,7 @@ def validate() -> None:
         "./200/203", "./200/213", "./200/214", "./200/215",
         "./200/216", "./200/217", "./200/204", "./200/205",
         "./200/206",
-        "./300/301", "./300/302",
+        "./300/301", "./300/302", "./300/303", "./300/304",
     ]
     for ch in expected_channels:
         resolve_channel(flt, ch)

@@ -140,11 +140,11 @@ static inline float pbSkinLikelihood(float3 rgb) {
     float cb = ycc.y;
     float cr = ycc.z;
 
-    float lumaGate = smoothstep(0.06f, 0.20f, y) * (1.0f - smoothstep(0.95f, 1.02f, y));
-    float dx = (cb - 0.435f) / 0.115f;
-    float dy = (cr - 0.568f) / 0.115f;
+    float lumaGate = smoothstep(0.05f, 0.16f, y) * (1.0f - smoothstep(0.95f, 1.02f, y));
+    float dx = (cb - 0.435f) / 0.130f;
+    float dy = (cr - 0.568f) / 0.130f;
     float chromaGauss = exp(-(dx * dx + dy * dy));
-    return clamp(lumaGate * smoothstep(0.06f, 0.48f, chromaGauss), 0.0f, 1.0f);
+    return clamp(lumaGate * smoothstep(0.05f, 0.40f, chromaGauss), 0.0f, 1.0f);
 }
 
 // HSV + YCbCr tooth-color gate: excludes dark oral shadows and red/pink tongue & gums.
@@ -254,12 +254,15 @@ static float pbComputeDarkCircleCrescent(float2 uv,
     float offsetBelow = pDown - maxDown;
     float eyeScale = max(eyeHeight, eyeWidth * aspectScale.x * 0.42f);
     float tV = offsetBelow / max(eyeScale, 0.003f);
+    if (tV <= 0.30f || tV >= 2.85f) {
+        return 0.0f;
+    }
 
-    // Smooth organic crescent mask (no flat rectangular top edge, keeps 卧蚕 untouched)
+    // Ultra-feathered Gaussian + C2-quintic crescent (no clipped plateau, keeps 卧蚕 untouched)
     float halfSpan = max(0.5f * (maxR - minR), eyeWidth * 0.45f);
     float midR = 0.5f * (minR + maxR);
-    float uNorm = (pRight - midR) / max(halfSpan * 1.15f, 0.004f);
-    if (abs(uNorm) >= 1.08f) {
+    float uNorm = (pRight - midR) / max(halfSpan * 1.42f, 0.004f);
+    if (abs(uNorm) >= 1.55f) {
         return 0.0f;
     }
 
@@ -267,22 +270,16 @@ static float pbComputeDarkCircleCrescent(float2 uv,
     float innerSign = (dot(faceCenter - eyeCenter, axisRight) >= 0.0f) ? 1.0f : -1.0f;
     // tInner: 1.0 near inner tear trough, 0.0 near outer corner
     float tInner = clamp(0.5f + 0.5f * innerSign * uNorm, 0.0f, 1.0f);
-    float tearBoost = mix(0.75f, 1.25f, smoothstep(0.20f, 0.85f, tInner));
+    float tearWeight = mix(0.68f, 1.00f, pbQuinticStep(0.10f, 0.85f, tInner));
 
-    // Parabolic crescent curve: sits slightly higher at corners, dips smoothly under mid-eye
-    float arcCenter = mix(0.78f, 1.08f, clamp(1.0f - uNorm * uNorm, 0.0f, 1.0f));
-    float eDist = length(float2(uNorm * 0.96f, (tV - arcCenter) / 0.68f));
-    float crescent = 1.0f - smoothstep(0.32f, 1.02f, eDist);
+    // Parabolic orbital contour follow + C2-quintic vertical envelope
+    float tVAdj = tV + 0.22f * (uNorm * uNorm);
+    float vStart = pbQuinticStep(0.32f, 0.95f, tVAdj);
+    float vEnd   = 1.0f - pbQuinticStep(1.10f, 2.75f, tVAdj);
+    // Smooth horizontal Gaussian (no abrupt corners)
+    float hGauss = exp(-uNorm * uNorm * 1.65f) * (1.0f - pbQuinticStep(1.05f, 1.55f, abs(uNorm)));
 
-    // STRICTLY protect 卧蚕 (0.00 .. 0.32 * eyeScale untouched!)
-    float vStart = smoothstep(0.32f, 0.78f, tV);
-    float vEnd   = 1.0f - smoothstep(1.30f, 2.05f, tV);
-    float vMask  = vStart * vEnd;
-    if (vMask <= 0.001f || crescent <= 0.001f) {
-        return 0.0f;
-    }
-
-    return clamp(vMask * crescent * tearBoost, 0.0f, 1.0f);
+    return clamp(vStart * vEnd * hGauss * tearWeight, 0.0f, 1.0f);
 }
 
 // ============================================================================
@@ -420,7 +417,7 @@ kernel void pb_warp_and_masks(texture2d<float, access::sample> inTex         [[t
     if (warpBgProtect > 0.001f) {
         // 1. 流畅脸 (smoothContour): focused 1D constrained Laplacian contour smoothing
         if (u.smoothContour > 0.001f && nC >= 5) {
-            float r = clamp(fWA * 0.28f, 0.03f, 0.18f);
+            float r = clamp(fWA * 0.38f, 0.04f, 0.24f);
             float2 sumD = float2(0.0f);
             float sumW = 0.0f;
             for (uint i = 1; i + 1 < nC; i++) {
@@ -436,7 +433,7 @@ kernel void pb_warp_and_masks(texture2d<float, access::sample> inTex         [[t
                 }
             }
             if (sumW > 1e-4f) {
-                totalDisp += (sumD / max(1.0f, sumW)) * (u.smoothContour * 1.40f * fw * warpBgProtect);
+                totalDisp += (sumD / max(1.0f, sumW)) * (u.smoothContour * 0.72f * fw * warpBgProtect);
             }
         }
 
@@ -660,7 +657,7 @@ kernel void pb_warp_and_masks(texture2d<float, access::sample> inTex         [[t
     float rawDC = max(dcL, dcR);
     if (rawDC > 0.001f) {
         // Gate by skin likelihood so dark eyeglass frames crossing below the eye never halo
-        float dcSkin = smoothstep(0.05f, 0.35f, pbSkinLikelihood(warped.rgb));
+        float dcSkin = smoothstep(0.03f, 0.28f, pbSkinLikelihood(warped.rgb));
         darkCircleMask = clamp(rawDC * dcSkin, 0.0f, 1.0f);
     }
 
@@ -696,20 +693,21 @@ kernel void pb_bilateral_h(texture2d<float, access::sample> srcTex [[texture(0)]
 
     float2 res = float2((float)w, (float)h);
     float2 uv = (float2(gid) + 0.5f) / res;
-    float2 stepX = float2(1.0f / res.x, 0.0f);
+    float stepScale = max(u.reservedF2.x, 1.0f);
+    float2 stepUV = float2(stepScale / res.x, 0.0f);
 
     float4 center = srcTex.sample(kPBLinearSampler, uv);
     float3 sumC = center.rgb;
     float sumW = 1.0f;
 
-    const float sigmaS = 3.5f;
-    const float sigmaR = 0.085f;
+    const float sigmaS = 4.6f;
+    float sigmaR = mix(0.11f, 0.21f, clamp(u.skinSmooth, 0.0f, 1.0f));
     const float inv2S = 0.5f / (sigmaS * sigmaS);
     const float inv2R = 0.5f / (sigmaR * sigmaR);
 
-    for (int i = -6; i <= 6; i++) {
+    for (int i = -8; i <= 8; i++) {
         if (i == 0) continue;
-        float2 off = stepX * (float)i;
+        float2 off = stepUV * (float)i;
         float3 s = srcTex.sample(kPBLinearSampler, clamp(uv + off, float2(0.0f), float2(1.0f))).rgb;
         float3 diff = s - center.rgb;
         float ws = exp(-((float)(i * i)) * inv2S);
@@ -718,13 +716,12 @@ kernel void pb_bilateral_h(texture2d<float, access::sample> srcTex [[texture(0)]
         sumC += s * wt;
         sumW += wt;
     }
-    (void)u;
     dstTex.write(float4(sumC / max(sumW, 1e-5f), center.a), gid);
 }
 
-kernel void pb_bilateral_v(texture2d<float, access::read>  srcTex [[texture(0)]],
-                           texture2d<float, access::write> dstTex [[texture(1)]],
-                           constant PBMetalUniforms        &u     [[buffer(0)]],
+kernel void pb_bilateral_v(texture2d<float, access::sample> srcTex [[texture(0)]],
+                           texture2d<float, access::write>  dstTex [[texture(1)]],
+                           constant PBMetalUniforms         &u     [[buffer(0)]],
                            uint2 gid [[thread_position_in_grid]]) {
     uint w = dstTex.get_width();
     uint h = dstTex.get_height();
@@ -732,20 +729,24 @@ kernel void pb_bilateral_v(texture2d<float, access::read>  srcTex [[texture(0)]]
         return;
     }
 
-    int2 maxCoord = int2((int)w - 1, (int)h - 1);
-    float4 center = srcTex.read(gid);
+    float2 res = float2((float)w, (float)h);
+    float2 uv = (float2(gid) + 0.5f) / res;
+    float stepScale = max(u.reservedF2.x, 1.0f);
+    float2 stepUV = float2(0.0f, stepScale / res.y);
+
+    float4 center = srcTex.sample(kPBLinearSampler, uv);
     float3 sumC = center.rgb;
     float sumW = 1.0f;
 
-    const float sigmaS = 3.5f;
-    const float sigmaR = 0.085f;
+    const float sigmaS = 4.6f;
+    float sigmaR = mix(0.11f, 0.21f, clamp(u.skinSmooth, 0.0f, 1.0f));
     const float inv2S = 0.5f / (sigmaS * sigmaS);
     const float inv2R = 0.5f / (sigmaR * sigmaR);
 
-    for (int i = -6; i <= 6; i++) {
+    for (int i = -8; i <= 8; i++) {
         if (i == 0) continue;
-        int y = clamp((int)gid.y + i, 0, maxCoord.y);
-        float3 s = srcTex.read(uint2(gid.x, (uint)y)).rgb;
+        float2 off = stepUV * (float)i;
+        float3 s = srcTex.sample(kPBLinearSampler, clamp(uv + off, float2(0.0f), float2(1.0f))).rgb;
         float3 diff = s - center.rgb;
         float ws = exp(-((float)(i * i)) * inv2S);
         float wr = exp(-dot(diff, diff) * inv2R);
@@ -753,7 +754,6 @@ kernel void pb_bilateral_v(texture2d<float, access::read>  srcTex [[texture(0)]]
         sumC += s * wt;
         sumW += wt;
     }
-    (void)u;
     dstTex.write(float4(sumC / max(sumW, 1e-5f), center.a), gid);
 }
 
@@ -847,22 +847,24 @@ kernel void pb_beauty_composite(texture2d<float, access::sample> warpedTex [[tex
     float fw = u.faceWeight;
 
     if (face.hasFace != 0u && fw > 0.001f) {
-        // 1. 磨皮 (Calibrated H/L frequency separation + gentle 匀肤/red-spot evening)
+        // 1. 磨皮 (Responsive face-adaptive H/L frequency separation + dark-pore & red-spot evening)
         if (u.skinSmooth > 0.001f && mask.r > 0.001f) {
-            float s = u.skinSmooth * fw * mask.r;
-            // Keep sharp structural edges (glasses, lashes, hair) untouched
+            float sCurve = pow(clamp(u.skinSmooth, 0.0f, 1.0f), 0.82f);
+            float s = clamp(sCurve * fw * mask.r, 0.0f, 1.0f);
+            // Keep sharp structural edges (glasses, lashes, hair) crisp
             float hfMag = length(high);
-            float edgeGuard = smoothstep(0.065f, 0.19f, hfMag);
-            float poreKeep = mix(1.0f, mix(0.56f, 1.0f, edgeGuard), clamp(s, 0.0f, 1.0f));
-            // Gently soften localized high-frequency red blotchiness (absorbs 匀肤 & 祛斑祛痘)
+            float edgeGuard = smoothstep(0.11f, 0.27f, hfMag);
+            float poreKeep = mix(1.0f, mix(0.20f, 1.0f, edgeGuard), s);
             float3 adjHigh = high * poreKeep;
+            // Soften dark pore pits and localized red blotchiness
+            float pitLift = max(0.0f, -pbLuma(high)) * (0.14f * s * (1.0f - edgeGuard));
             float highRed = max(0.0f, high.r - max(high.g, high.b));
-            adjHigh.r -= highRed * (0.35f * clamp(s, 0.0f, 1.0f) * (1.0f - edgeGuard));
-            float3 smoothed = low + adjHigh;
-            rgb = mix(rgb, smoothed, clamp(s * 0.92f, 0.0f, 1.0f));
+            adjHigh.r -= highRed * (0.42f * s * (1.0f - edgeGuard));
+            float3 smoothed = low + adjHigh + float3(pitLift);
+            rgb = mix(rgb, smoothed, clamp(s * 0.96f, 0.0f, 1.0f));
         }
 
-        // 2. 祛黑眼圈 (Blink-stable cheek-reference lift & chroma neutralization + HF texture retention)
+        // 2. 祛黑眼圈 (Ultra-feathered glasses-proof local/cheek Dodge & Burn lift)
         if (u.darkCircle > 0.001f && mask.g > 0.001f) {
             float dLeft = length(uv - face.leftEyeCenter);
             float dRight = length(uv - face.rightEyeCenter);
@@ -877,41 +879,87 @@ kernel void pb_beauty_composite(texture2d<float, access::sample> warpedTex [[tex
                 axisRight = -axisRight;
             }
 
-            // Sample 3 healthy apple-cheek points strictly BELOW the tear-trough crescent
-            float3 refSum = float3(0.0f);
-            float refW = 0.0f;
-            const float hOffsets[3] = { -0.24f, 0.0f, 0.24f };
-            for (int k = 0; k < 3; k++) {
-                float2 refUV = clamp(eyeCenter + axisRight * (hOffsets[k] * eyeW)
-                                     + face.faceAxisDown * (eyeH * 0.5f + eyeScale * 2.15f),
-                                     float2(0.0f), float2(1.0f));
-                float3 refSample = lowTex.sample(kPBLinearSampler, refUV).rgb;
-                float sw = pbSkinLikelihood(refSample);
-                if (sw > 0.08f) {
-                    refSum += refSample * sw;
-                    refW += sw;
-                }
-            }
+            // Soft 5-tap blur on mask.g while keeping 卧蚕 strictly 0.0
+            float2 mStep = float2(0.15f * eyeScale / max(u.aspectRatio, 0.5f), 0.15f * eyeScale);
+            float dcMaskBlur = mask.g * 0.36f
+                             + maskTex.sample(kPBLinearSampler, clamp(uv + float2( mStep.x, 0.0f), float2(0.0f), float2(1.0f))).g * 0.16f
+                             + maskTex.sample(kPBLinearSampler, clamp(uv + float2(-mStep.x, 0.0f), float2(0.0f), float2(1.0f))).g * 0.16f
+                             + maskTex.sample(kPBLinearSampler, clamp(uv + float2(0.0f,  mStep.y), float2(0.0f), float2(1.0f))).g * 0.16f
+                             + maskTex.sample(kPBLinearSampler, clamp(uv + float2(0.0f, -mStep.y), float2(0.0f), float2(1.0f))).g * 0.16f;
+            float dcMaskSoft = dcMaskBlur * smoothstep(0.0f, 0.02f, mask.g);
 
             float3 curLow = low;
             float3 curHigh = rgb - low;
-            float3 refRGB = (refW > 0.05f) ? (refSum / refW) : (curLow + float3(0.06f));
-            float lRef = pbLuma(refRGB);
-            float3 cRef = refRGB - float3(lRef);
-
             float lLow = pbLuma(curLow);
-            float3 cLow = curLow - float3(lLow);
 
-            // Lift pixels darker than cheek reference + gentle shadow-gated trough lift
+            // Low-frequency skin & non-rim edge guard (prevents eyeglass rim halo)
+            float lowSkin = smoothstep(0.08f, 0.42f, pbSkinLikelihood(low))
+                          * smoothstep(0.08f, 0.24f, lLow);
+            float rimEdgeGuard = 1.0f - smoothstep(0.10f, 0.24f, length(curHigh)) * 0.80f;
+            float dcAmt = clamp(u.darkCircle * fw * dcMaskSoft * lowSkin * rimEdgeGuard, 0.0f, 1.0f);
+
+            // 4 local surrounding skin reference points (stays inside glasses lens)
+            float3 localSum = float3(0.0f);
+            float localW = 0.0f;
+            const float2 localOffsets[4] = {
+                float2(-0.42f, 0.25f),
+                float2( 0.42f, 0.25f),
+                float2(-0.28f, 0.75f),
+                float2( 0.28f, 0.75f)
+            };
+            for (int k = 0; k < 4; k++) {
+                float2 refUV = clamp(uv + axisRight * (localOffsets[k].x * eyeW)
+                                     + face.faceAxisDown * (localOffsets[k].y * eyeScale),
+                                     float2(0.0f), float2(1.0f));
+                float3 s = lowTex.sample(kPBLinearSampler, refUV).rgb;
+                float sw = pbSkinLikelihood(s) * smoothstep(lLow * 0.85f, lLow * 1.02f, pbLuma(s));
+                if (sw > 0.04f) {
+                    localSum += s * sw;
+                    localW += sw;
+                }
+            }
+
+            // 3 nearby cheek points below tear trough
+            float3 cheekSum = float3(0.0f);
+            float cheekW = 0.0f;
+            const float hOffsets[3] = { -0.30f, 0.0f, 0.30f };
+            for (int k = 0; k < 3; k++) {
+                float2 refUV = clamp(eyeCenter + axisRight * (hOffsets[k] * eyeW)
+                                     + face.faceAxisDown * (eyeH * 0.5f + eyeScale * 1.85f),
+                                     float2(0.0f), float2(1.0f));
+                float3 s = lowTex.sample(kPBLinearSampler, refUV).rgb;
+                float sw = pbSkinLikelihood(s) * smoothstep(0.14f, 0.28f, pbLuma(s));
+                if (sw > 0.04f) {
+                    cheekSum += s * sw;
+                    cheekW += sw;
+                }
+            }
+
+            float3 refRGB = curLow;
+            bool hasLocal = (localW > 0.05f);
+            bool hasCheek = (cheekW > 0.05f);
+            if (hasLocal && hasCheek) {
+                refRGB = mix(cheekSum / cheekW, localSum / localW, 0.55f);
+            } else if (hasLocal) {
+                refRGB = localSum / localW;
+            } else if (hasCheek) {
+                refRGB = cheekSum / cheekW;
+            }
+
+            float lRef = pbLuma(refRGB);
+            // Saturation-preserving soft-capped Dodge & Burn lift (zero shadowFloor sticker)
             float deficit = max(0.0f, lRef - lLow);
-            float shadowFloor = 0.032f * (1.0f - smoothstep(0.45f, 0.85f, lLow));
-            float dcAmt = clamp(u.darkCircle * fw * mask.g, 0.0f, 1.0f);
-            float lTarget = lLow + (deficit * 0.95f + shadowFloor) * dcAmt;
-            // Neutralize purplish/brownish tint toward healthy cheek chroma
-            float3 cTarget = mix(cLow, cRef, dcAmt * 0.72f);
+            float liftCap = 0.175f;
+            float rawLift = deficit * 0.78f;
+            float lLift = (rawLift * liftCap) / (rawLift + liftCap + 1e-5f);
+            float lTarget = lLow + lLift * dcAmt;
+            float lScale = lTarget / max(lLow, 0.04f);
+            float3 liftedLow = curLow * min(lScale, 1.48f);
+            float3 refAtTargetLuma = refRGB * (lTarget / max(lRef, 0.04f));
+            float chromaBlend = dcAmt * 0.28f * smoothstep(0.015f, 0.09f, deficit);
+            float3 targetLow = mix(liftedLow, refAtTargetLuma, chromaBlend);
 
-            // Preserve crisp pores while gently softening harsh crease contrast (HF keep ~0.88)
-            rgb = (float3(lTarget) + cTarget) + curHigh * mix(1.0f, 0.88f, dcAmt);
+            rgb = targetLow + curHigh * mix(1.0f, 0.90f, dcAmt);
         }
 
         // 3. 美白 (Calibrated highlight-safe cool-ivory lift, B > G > R, zero blur loss)
@@ -927,13 +975,18 @@ kernel void pb_beauty_composite(texture2d<float, access::sample> warpedTex [[tex
             rgb = max(c + tint * (1.0f - smoothstep(0.85f, 1.0f, l)), float3(0.0f));
         }
 
-        // 4. 白牙 (Calibrated de-yellowing + cool-white enamel boost inside gated innerLips)
+        // 4. 白牙 (Yellow-only neutralization + pure neutral highlight-safe brightening, zero blue/purple cast)
         if (u.teethWhiten > 0.001f && mask.b > 0.001f) {
             float tAmt = clamp(u.teethWhiten * fw * mask.b, 0.0f, 1.0f);
-            float l = pbLuma(rgb);
-            float3 desat = mix(rgb, float3(l), tAmt * 0.72f);
-            float3 boost = float3(0.042f, 0.108f, 0.115f) * tAmt * max(0.0f, 1.0f - l * 0.75f);
-            rgb = desat + boost;
+            float3 c = max(rgb, float3(0.0f));
+            float rgAvg = 0.5f * (c.r + c.g);
+            float yellowExcess = max(0.0f, rgAvg - c.b);
+            float3 deYellow = c;
+            deYellow.b = min(min(c.r, c.g), c.b + yellowExcess * (tAmt * 0.88f));
+            float lDeY = pbLuma(deYellow);
+            float3 neutralTeeth = mix(deYellow, float3(lDeY), tAmt * 0.45f);
+            float lift = 0.095f * tAmt * (1.0f - smoothstep(0.62f, 1.02f, lDeY)) * smoothstep(0.18f, 0.36f, lDeY);
+            rgb = neutralTeeth + float3(lift);
         }
     }
 

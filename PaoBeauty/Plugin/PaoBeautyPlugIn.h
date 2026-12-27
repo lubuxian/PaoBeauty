@@ -9,6 +9,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface PaoBeautyPlugIn : NSObject <FxTileableEffect>
 @property (nonatomic, assign, nullable) id<PROAPIAccessing> apiManager;
+- (void)checkForUpdatesAndLaunch;
 @end
 
 NS_ASSUME_NONNULL_END

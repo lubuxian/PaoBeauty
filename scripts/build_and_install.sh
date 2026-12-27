@@ -87,8 +87,10 @@ else
 
   clang -arch arm64 -mmacosx-version-min=13.0 -O2 \
     -fobjc-arc -Wall -Wextra -Werror \
+    -I "${ROOT}/PaoBeauty/Core" \
     -framework Cocoa \
     "${ROOT}/PaoBeauty/WrapperApp/main.m" \
+    "${ROOT}/PaoBeauty/Core/PBUpdateChecker.m" \
     -o "${APP_STAGE}/Contents/MacOS/${APP_NAME}"
   cp "${ROOT}/PaoBeauty/WrapperApp/Info.plist" "${APP_STAGE}/Contents/Info.plist"
 
@@ -106,10 +108,12 @@ else
     -Wl,-rpath,@loader_path/../Frameworks \
     "${ROOT}/PaoBeauty/Plugin/main.m" \
     "${ROOT}/PaoBeauty/Plugin/PaoBeautyPlugIn.m" \
+    "${ROOT}/PaoBeauty/Core/PBUpdateChecker.m" \
     "${ROOT}/PaoBeauty/Vision/PBOneEuroFilter.m" \
     "${ROOT}/PaoBeauty/Vision/PBFaceGeometry.m" \
     "${ROOT}/PaoBeauty/Vision/PBVisionFaceAnalyzer.m" \
     "${ROOT}/PaoBeauty/Render/PBMetalRenderer.m" \
+    -framework AppKit \
     -framework Foundation \
     -framework Metal \
     -framework Vision \
@@ -130,7 +134,7 @@ echo "=== [3/6] Signing bundle strictly inside-out ==="
 codesign --force --sign "${SIGN_ID}" "${PLUGIN_STAGE}/Contents/Frameworks/PluginManager.framework"
 codesign --force --sign "${SIGN_ID}" "${PLUGIN_STAGE}/Contents/Frameworks/FxPlug.framework"
 codesign --force --sign "${SIGN_ID}" "${PLUGIN_STAGE}"
-codesign --force --entitlements "${ENTITLEMENTS}" --sign "${SIGN_ID}" "${APP_STAGE}"
+codesign --force --sign "${SIGN_ID}" "${APP_STAGE}"
 codesign --verify --deep --strict "${APP_STAGE}"
 echo "Signature verified on staged app."
 
@@ -195,10 +199,12 @@ clang -arch arm64 -mmacosx-version-min=13.0 -O2 \
   -Wl,-rpath,"${INSTALLED_PLUGIN}/Contents/Frameworks" \
   "${ROOT}/tests/paobeauty_tests.m" \
   "${ROOT}/PaoBeauty/Plugin/PaoBeautyPlugIn.m" \
+  "${ROOT}/PaoBeauty/Core/PBUpdateChecker.m" \
   "${ROOT}/PaoBeauty/Vision/PBOneEuroFilter.m" \
   "${ROOT}/PaoBeauty/Vision/PBFaceGeometry.m" \
   "${ROOT}/PaoBeauty/Vision/PBVisionFaceAnalyzer.m" \
   "${ROOT}/PaoBeauty/Render/PBMetalRenderer.m" \
+  -framework AppKit \
   -framework Foundation \
   -framework Metal \
   -framework Vision \

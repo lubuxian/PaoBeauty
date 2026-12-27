@@ -111,9 +111,9 @@ void PBComputeDerivedFaceGeometry(PBFaceData *face) {
     float confWeight = PBSmoothstep(0.25f, 0.65f, face->confidence);
     face->faceWeight = fmaxf(0.0f, fminf(1.0f, yawWeight * confWeight));
 
-    // 1D constrained Laplacian smoothing for 流畅脸 contour curve.
-    // Anchors endpoints (0, N-1) and chin tip (N/2). Smooths protruding zygomatic/jaw
-    // peaks inward and fills concave cheek hollows outward smoothly.
+    // Taubin non-shrinking (lambda / mu) 1D contour smoothing for 流畅脸.
+    // Anchors endpoints (0, N-1) and chin tip (N/2). Smooths local cheekbone/jaw bumps
+    // and hollows without causing global convex face shrinkage at 100%.
     uint32_t n = face->contourCount;
     if (n > PB_MAX_CONTOUR) n = PB_MAX_CONTOUR;
     if (n < 5) {
@@ -128,33 +128,38 @@ void PBComputeDerivedFaceGeometry(PBFaceData *face) {
     }
 
     const uint32_t mid = n / 2;
-    const float alpha = 0.50f;
-    const int iterations = 20;
-    const float maxOffset = face->faceWidth * 0.052f;
+    const float lambda = 0.45f;
+    const float mu = -0.47f;
+    const int iterations = 8;
+    const float maxOffset = face->faceWidth * 0.022f;
 
     for (int iter = 0; iter < iterations; iter++) {
-        next[0] = face->faceContour[0];
-        next[n - 1] = face->faceContour[n - 1];
-        next[mid] = face->faceContour[mid];
+        const float weights[2] = { lambda, mu };
+        for (int pass = 0; pass < 2; pass++) {
+            const float step = weights[pass];
+            next[0] = face->faceContour[0];
+            next[n - 1] = face->faceContour[n - 1];
+            next[mid] = face->faceContour[mid];
 
-        for (uint32_t i = 1; i + 1 < n; i++) {
-            if (i == mid) {
-                continue;
+            for (uint32_t i = 1; i + 1 < n; i++) {
+                if (i == mid) {
+                    continue;
+                }
+                simd_float2 avg = 0.5f * (cur[i - 1] + cur[i + 1]);
+                next[i] = cur[i] + (avg - cur[i]) * step;
             }
-            // 1D discrete Laplacian neighbor average
-            simd_float2 avg = 0.5f * (cur[i - 1] + cur[i + 1]);
-            simd_float2 updated = cur[i] + (avg - cur[i]) * alpha;
-
-            // Clamp maximum radial deviation from raw contour to keep natural likeness
-            simd_float2 delta = updated - face->faceContour[i];
-            float len = simd_length(delta);
-            if (len > maxOffset && len > 1e-6f) {
-                updated = face->faceContour[i] + delta * (maxOffset / len);
+            for (uint32_t i = 0; i < n; i++) {
+                cur[i] = next[i];
             }
-            next[i] = updated;
         }
-        for (uint32_t i = 0; i < n; i++) {
-            cur[i] = next[i];
+    }
+
+    // Clamp radial deviation only once after Taubin passes so +lambda/-mu cancellation stays exact
+    for (uint32_t i = 0; i < n; i++) {
+        simd_float2 delta = cur[i] - face->faceContour[i];
+        float len = simd_length(delta);
+        if (len > maxOffset && len > 1e-6f) {
+            cur[i] = face->faceContour[i] + delta * (maxOffset / len);
         }
     }
 

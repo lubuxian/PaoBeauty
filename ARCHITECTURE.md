@@ -21,7 +21,7 @@ Motion Effect Template (clean XML, zero redundant Rig headers, no Apple Motion G
 
 ```text
 $HOME/Movies/Motion Templates.localized/Effects.localized/虚空光脸/PaoBeauty/
-├── PaoBeauty.moef                                (OZML 5.13 XML publishing exactly 23 controls)
+├── PaoBeauty.moef                                (OZML 5.13 XML publishing exactly 25 controls)
 ├── Drop Zone.tiff                                (Copied from FCP built-in resources at build time)
 ├── large.png                                     (640x360 虚空光脸 · PaoBeauty thumbnail, uchg locked)
 └── small.png                                     (192x108 虚空光脸 · PaoBeauty thumbnail, uchg locked)
@@ -32,7 +32,8 @@ $HOME/Movies/Motion Templates.localized/Effects.localized/虚空光脸/PaoBeauty
 ```text
 PaoBeauty/
 ├── Core/
-│   ├── PBParameters.h                # 3 groups, 23 parameter IDs (v4), stateRevision & fast-path helpers
+│   ├── PBParameters.h                # 3 groups, 25 parameter IDs (v4), stateRevision & fast-path helpers
+│   ├── PBUpdateChecker.h/.m          # Shared GitHub Releases API checker & semver comparator
 │   └── PBFaceTypes.h                 # Byte-identical C (simd) / MSL face landmark & 160-byte uniform structs
 ├── Vision/
 │   ├── PBFaceAnalyzer.h              # Abstract analyzer protocol (decoupled for future local CoreML)
@@ -48,7 +49,7 @@ PaoBeauty/
 │   ├── PaoBeautyPlugIn.h/.m          # <FxTileableEffect> registration, pixelTransform/imageOrigin mapping & cache invalidation
 │   └── Info.plist                    # Unique Bundle IDs, Group/Filter UUIDs & XPC metadata
 ├── WrapperApp/
-│   ├── main.m                        # Programmatic Cocoa window (虚空光脸 · PaoBeauty)
+│   ├── main.m                        # Native AppKit updater GUI (虚空光脸 · PaoBeauty 更新器)
 │   ├── Info.plist
 │   └── SandboxEntitlements.entitlements
 ├── Vendor/FxPlugSDK/                 # Clean-room FxPlug 4.3.6 ABI bridge headers
@@ -80,7 +81,7 @@ PaoBeauty/
    - `白牙`: yellow saturation reduction + gentle luminance lift inside tooth-gated mask.
    - `调试视图`: Mode 0 normal; Mode 1 emerald raw contour + gold 1D smoothed contour + 76 landmarks + pupil crosshairs; Mode 2 live `maskTex` heatmap (amber=skin, cyan=dark circle crescent, magenta=teeth); Mode 3 `形变遮罩视图` (active warp mask overlay + 50% feather boundary + raw contour reference).
 
-## 4. Clean Inspector Parameter Map (23 Direct Controls, Zero Extra Headers)
+## 4. Clean Inspector Parameter Map (25 Direct Controls, Zero Extra Headers)
 
 | Param ID | Group | Name | Type | Range | Default | `.moef` Channel |
 |----------|-------|------|------|-------|---------|-----------------|
@@ -107,6 +108,8 @@ PaoBeauty/
 | 206 | 脸型与五官 | 遮罩羽化 | Float Slider | 0-100 | 55 | `./200/206` |
 | 301 | 稳定与调试 | 时域防抖平滑 | Checkbox | Bool | YES (1) | `./300/301` |
 | 302 | 稳定与调试 | 调试视图 | Popup Menu | 0 / 1 / 2 / 3 | 0 | `./300/302` |
+| 303 | 稳定与调试 | 插件版本 | Read-only String | - | current version | `./300/303` |
+| 304 | 稳定与调试 | 检查 / 一键更新 | Push Button | - | - | `./300/304` |
 
 `调试视图` entries:
 - `0`: `正常画面`

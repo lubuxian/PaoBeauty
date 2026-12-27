@@ -121,6 +121,25 @@ typedef double FxMatrix44Data[4][4];
                 defaultValue:(UInt32)defaultValue
                  menuEntries:(NSArray<NSString *> *)entries
               parameterFlags:(FxParameterFlags)flags;
+- (BOOL)addStringParameterWithName:(NSString *)name
+                       parameterID:(UInt32)parameterID
+                      defaultValue:(NSString *)defaultValue
+                    parameterFlags:(FxParameterFlags)flags;
+- (BOOL)addPushButtonWithName:(NSString *)name
+                  parameterID:(UInt32)parameterID
+                     selector:(SEL)selector
+               parameterFlags:(FxParameterFlags)flags;
+@end
+
+@protocol FxParameterSettingAPI_v5 <NSObject>
+- (BOOL)setStringParameterValue:(NSString *)value
+                    toParameter:(UInt32)parameterID;
+@end
+
+@protocol FxCustomParameterActionAPI_v4 <NSObject>
+- (void)startAction:(id)sender;
+- (void)endAction:(id)sender;
+- (CMTime)currentTime;
 @end
 
 @protocol FxParameterRetrievalAPI_v6 <NSObject>
