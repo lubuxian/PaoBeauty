@@ -24,7 +24,7 @@ NSString *PBCurrentBundleVersionString(NSBundle * _Nullable bundle) {
     if ([ver isKindOfClass:[NSString class]] && ver.length > 0) {
         return ver;
     }
-    return @"1.0.1";
+    return @"1.0.2";
 }
 
 NSComparisonResult PBCompareVersionStrings(NSString *a, NSString *b) {
@@ -100,7 +100,7 @@ void PBCheckLatestGitHubRelease(
                                                    timeoutInterval:8.0];
     req.HTTPMethod = @"GET";
     [req setValue:@"application/vnd.github+json" forHTTPHeaderField:@"Accept"];
-    [req setValue:[NSString stringWithFormat:@"PaoBeauty/%@", currentVersion ?: @"1.0.1"]
+    [req setValue:[NSString stringWithFormat:@"PaoBeauty/%@", currentVersion ?: @"1.0.2"]
 forHTTPHeaderField:@"User-Agent"];
 
     NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:req

@@ -199,6 +199,11 @@ static PBTextureMapping PBComputeTextureMapping(FxImageTile *srcTile,
 @property (nonatomic, assign) BOOL loggedFirstRender;
 @property (nonatomic, copy, nullable) NSString *lastGeometryKey;
 @property (nonatomic, assign) uint32_t stateRevision;
+@property (nonatomic, assign) BOOL hasLastSrcTile;
+@property (nonatomic, assign) FxRect lastSrcTileBounds;
+@property (nonatomic, assign) NSUInteger lastSrcTexWidth;
+@property (nonatomic, assign) NSUInteger lastSrcTexHeight;
+@property (nonatomic, assign) FxImageOrigin lastSrcOrigin;
 @end
 
 @implementation PaoBeautyPlugIn
@@ -548,6 +553,7 @@ static BOOL gPBUpdateCheckInFlight = NO;
     }
     @synchronized (_faceAnalyzer) {
         [_faceAnalyzer resetTemporalState];
+        _hasLastSrcTile = NO;
     }
     return YES;
 }
@@ -772,6 +778,26 @@ static BOOL gPBUpdateCheckInFlight = NO;
         NSError *visionError = nil;
         BOOL needPersonMatte = (PBBeautyParamsNeedsWarp(params) != 0);
         @synchronized (_faceAnalyzer) {
+            FxRect curTile = srcTile.tilePixelBounds;
+            NSUInteger curW = inTex.width;
+            NSUInteger curH = inTex.height;
+            FxImageOrigin curOrigin = srcTile.imageOrigin;
+            if (_hasLastSrcTile &&
+                (curTile.left != _lastSrcTileBounds.left ||
+                 curTile.bottom != _lastSrcTileBounds.bottom ||
+                 curTile.right != _lastSrcTileBounds.right ||
+                 curTile.top != _lastSrcTileBounds.top ||
+                 curW != _lastSrcTexWidth ||
+                 curH != _lastSrcTexHeight ||
+                 curOrigin != _lastSrcOrigin)) {
+                [_faceAnalyzer resetTemporalState];
+            }
+            _hasLastSrcTile = YES;
+            _lastSrcTileBounds = curTile;
+            _lastSrcTexWidth = curW;
+            _lastSrcTexHeight = curH;
+            _lastSrcOrigin = curOrigin;
+
             if ([_faceAnalyzer respondsToSelector:@selector(analyzeIOSurface:atTime:enableStabilization:generatePersonMatte:error:)]) {
                 faceData = [_faceAnalyzer analyzeIOSurface:surface
                                                     atTime:renderTime
@@ -797,6 +823,7 @@ static BOOL gPBUpdateCheckInFlight = NO;
     } else {
         @synchronized (_faceAnalyzer) {
             [_faceAnalyzer resetTemporalState];
+            _hasLastSrcTile = NO;
         }
     }
 

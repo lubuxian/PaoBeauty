@@ -5,6 +5,9 @@
 static const double kPBMaxStepSeconds = 0.15;
 static const double kPBSameTimeEpsilon = 1e-5;
 static const float  kPBMaxCenterJump = 0.25f;
+static const float  kPBMaxSizeJump = 0.12f;
+static const float  kPBSameTimePosEps = 0.015f;
+static const float  kPBSameTimeSizeEps = 0.015f;
 static const float  kPBPi = 3.14159265358979323846f;
 
 typedef struct PBScalarFilterState {
@@ -73,6 +76,7 @@ static inline simd_float2 PBFilterPoint(PBScalarFilterState *stX,
     BOOL _hasPrev;
     double _prevTimeSec;
     simd_float2 _prevBoxCenter;
+    simd_float2 _prevBoxSize;
     PBFaceData _cachedFace;
     NSUInteger _resetCount;
 }
@@ -114,6 +118,7 @@ static inline simd_float2 PBFilterPoint(PBScalarFilterState *stX,
     _hasPrev = NO;
     _prevTimeSec = 0.0;
     _prevBoxCenter = simd_make_float2(0.0f, 0.0f);
+    _prevBoxSize = simd_make_float2(0.0f, 0.0f);
     _resetCount++;
 }
 
@@ -130,6 +135,8 @@ static inline simd_float2 PBFilterPoint(PBScalarFilterState *stX,
     double t = CMTIME_IS_NUMERIC(time) ? CMTimeGetSeconds(time) : NAN;
     simd_float2 boxCenter = simd_make_float2(0.5f * (raw.boundingBoxUV.x + raw.boundingBoxUV.z),
                                              0.5f * (raw.boundingBoxUV.y + raw.boundingBoxUV.w));
+    simd_float2 boxSize = simd_make_float2(raw.boundingBoxUV.z - raw.boundingBoxUV.x,
+                                           raw.boundingBoxUV.w - raw.boundingBoxUV.y);
 
     BOOL shouldReset = NO;
     float dt = 1.0f / 30.0f;
@@ -138,17 +145,26 @@ static inline simd_float2 PBFilterPoint(PBScalarFilterState *stX,
         shouldReset = YES;
     } else {
         double rawDt = t - _prevTimeSec;
-        if (fabs(rawDt) < kPBSameTimeEpsilon &&
-            _cachedFace.hasFace &&
-            simd_length(boxCenter - _prevBoxCenter) < 0.05f &&
-            _cachedFace.allPointCount == raw.allPointCount &&
-            _cachedFace.contourCount == raw.contourCount) {
-            // Re-evaluating the same timeline timestamp (e.g. live slider drag while paused)
-            return _cachedFace;
-        }
-        if (rawDt < -kPBSameTimeEpsilon || rawDt > kPBMaxStepSeconds) {
+        if (fabs(rawDt) < kPBSameTimeEpsilon) {
+            // Re-evaluating the same timeline timestamp (e.g. live slider drag while paused).
+            // Return cache only if face position, scale, and landmark counts are unchanged;
+            // otherwise reset immediately (never fall through to dt=1ms during Transform/Spatial Conform drags).
+            if (_cachedFace.hasFace &&
+                simd_length(boxCenter - _prevBoxCenter) < kPBSameTimePosEps &&
+                simd_length(boxSize - _prevBoxSize) < kPBSameTimeSizeEps &&
+                _cachedFace.allPointCount == raw.allPointCount &&
+                _cachedFace.contourCount == raw.contourCount &&
+                _cachedFace.leftEyeCount == raw.leftEyeCount &&
+                _cachedFace.rightEyeCount == raw.rightEyeCount &&
+                _cachedFace.outerLipsCount == raw.outerLipsCount &&
+                _cachedFace.innerLipsCount == raw.innerLipsCount) {
+                return _cachedFace;
+            }
             shouldReset = YES;
-        } else if (simd_length(boxCenter - _prevBoxCenter) > kPBMaxCenterJump) {
+        } else if (rawDt < -kPBSameTimeEpsilon || rawDt > kPBMaxStepSeconds) {
+            shouldReset = YES;
+        } else if (simd_length(boxCenter - _prevBoxCenter) > kPBMaxCenterJump ||
+                   simd_length(boxSize - _prevBoxSize) > kPBMaxSizeJump) {
             shouldReset = YES;
         } else if (_cachedFace.allPointCount != raw.allPointCount ||
                    _cachedFace.contourCount != raw.contourCount ||
@@ -209,6 +225,7 @@ static inline simd_float2 PBFilterPoint(PBScalarFilterState *stX,
         _cachedFace = raw;
         _prevTimeSec = isfinite(t) ? t : 0.0;
         _prevBoxCenter = boxCenter;
+        _prevBoxSize = boxSize;
         _hasPrev = YES;
         return raw;
     }
@@ -258,6 +275,7 @@ static inline simd_float2 PBFilterPoint(PBScalarFilterState *stX,
 
     _prevTimeSec = t;
     _prevBoxCenter = simd_make_float2(0.5f * (bMin.x + bMax.x), 0.5f * (bMin.y + bMax.y));
+    _prevBoxSize = simd_make_float2(bMax.x - bMin.x, bMax.y - bMin.y);
     _cachedFace = out;
     _hasPrev = YES;
     return out;

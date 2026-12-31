@@ -218,6 +218,66 @@ static void PBTest1EuroAndGeometry(void) {
     [filter filterFace:fBack atTime:CMTimeMake(10, 30) enabled:YES];
     PBCheck(filter.resetCount == resetsAfterInit + 2, "one_euro.resets_on_backward_seek", @"Backward seek must reset");
 
+    // Same-timestamp reframe (Transform Position / Spatial Conform shift) MUST reset instead of freezing at dt=1ms
+    CMTime tPaused = CMTimeMake(15, 30);
+    PBFaceData fRef = f0;
+    [filter filterFace:fRef atTime:tPaused enabled:YES];
+    NSUInteger resetsBeforeReframe = filter.resetCount;
+    PBFaceData fShifted = fRef;
+    fShifted.boundingBoxUV.y += 0.08f;
+    fShifted.boundingBoxUV.w += 0.08f;
+    for (uint32_t i = 0; i < fShifted.contourCount; i++) {
+        fShifted.faceContour[i].y += 0.08f;
+    }
+    for (uint32_t i = 0; i < fShifted.allPointCount; i++) {
+        fShifted.allPoints[i].y += 0.08f;
+    }
+    fShifted.leftPupil.y += 0.08f;
+    fShifted.rightPupil.y += 0.08f;
+    PBFaceData rShifted = [filter filterFace:fShifted atTime:tPaused enabled:YES];
+    PBCheck(filter.resetCount == resetsBeforeReframe + 1 &&
+            fabsf(rShifted.faceContour[8].y - fShifted.faceContour[8].y) < 1e-5f,
+            "one_euro.same_time_reframe_resets",
+            [NSString stringWithFormat:@"resets=%lu->%lu chinY=%.4f expect=%.4f",
+             (unsigned long)resetsBeforeReframe, (unsigned long)filter.resetCount,
+             rShifted.faceContour[8].y, fShifted.faceContour[8].y]);
+
+    // Same-timestamp scale change (identical boxCenter, 1.7x bbox/contour size) MUST reset immediately
+    NSUInteger resetsBeforeScale = filter.resetCount;
+    simd_float2 cRef = simd_make_float2(0.5f * (fShifted.boundingBoxUV.x + fShifted.boundingBoxUV.z),
+                                        0.5f * (fShifted.boundingBoxUV.y + fShifted.boundingBoxUV.w));
+    simd_float2 halfRef = simd_make_float2(0.5f * (fShifted.boundingBoxUV.z - fShifted.boundingBoxUV.x),
+                                           0.5f * (fShifted.boundingBoxUV.w - fShifted.boundingBoxUV.y));
+    PBFaceData fScaled = fShifted;
+    fScaled.boundingBoxUV = simd_make_float4(cRef.x - halfRef.x * 1.7f, cRef.y - halfRef.y * 1.7f,
+                                             cRef.x + halfRef.x * 1.7f, cRef.y + halfRef.y * 1.7f);
+    for (uint32_t i = 0; i < fScaled.contourCount; i++) {
+        fScaled.faceContour[i] = cRef + (fScaled.faceContour[i] - cRef) * 1.7f;
+    }
+    PBFaceData rScaled = [filter filterFace:fScaled atTime:tPaused enabled:YES];
+    PBCheck(filter.resetCount == resetsBeforeScale + 1 &&
+            fabsf(rScaled.faceContour[8].y - fScaled.faceContour[8].y) < 1e-5f,
+            "one_euro.same_time_scale_change_resets",
+            [NSString stringWithFormat:@"resets=%lu->%lu chinY=%.4f expect=%.4f",
+             (unsigned long)resetsBeforeScale, (unsigned long)filter.resetCount,
+             rScaled.faceContour[8].y, fScaled.faceContour[8].y]);
+
+    // Sequential jump-cut scale change (identical center, +0.20 size jump) MUST reset immediately
+    NSUInteger resetsBeforeJumpScale = filter.resetCount;
+    PBFaceData fJumpScale = fScaled;
+    fJumpScale.boundingBoxUV.x -= 0.08f;
+    fJumpScale.boundingBoxUV.z += 0.08f;
+    fJumpScale.boundingBoxUV.y -= 0.08f;
+    fJumpScale.boundingBoxUV.w += 0.08f;
+    fJumpScale.faceContour[8].y += 0.08f;
+    PBFaceData rJumpScale = [filter filterFace:fJumpScale atTime:CMTimeMake(16, 30) enabled:YES];
+    PBCheck(filter.resetCount == resetsBeforeJumpScale + 1 &&
+            fabsf(rJumpScale.faceContour[8].y - fJumpScale.faceContour[8].y) < 1e-5f,
+            "one_euro.jump_cut_scale_resets",
+            [NSString stringWithFormat:@"resets=%lu->%lu chinY=%.4f expect=%.4f",
+             (unsigned long)resetsBeforeJumpScale, (unsigned long)filter.resetCount,
+             rJumpScale.faceContour[8].y, fJumpScale.faceContour[8].y]);
+
     // 2. 1D Laplacian contour smoothing anchors & bump/hollow direction
     PBFaceData g = PBMakeRealisticFace();
     PBCheck(simd_length(g.smoothedContour[0] - g.faceContour[0]) < 1e-5f, "contour.anchor_left_temple", @"Start anchored");
