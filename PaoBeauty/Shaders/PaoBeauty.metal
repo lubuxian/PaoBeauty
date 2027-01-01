@@ -348,32 +348,56 @@ kernel void pb_warp_and_masks(texture2d<float, access::sample> inTex         [[t
     if (nC >= 3) {
         fWA = max(length((face.faceContour[nC - 1] - face.faceContour[0]) * aspect), faceW * u.aspectRatio * 0.5f);
     }
-    float fHA = max(face.faceHeight, 0.05f);
-    float2 relA = pA - cA;
-    float uX = dot(relA, axisRightA) / max(fWA, 0.05f);
-    float uY = dot(relA, axisDownA) / fHA;
+    float rawFHA = max(face.faceHeight, 0.05f);
 
     // Eye-anchored anatomical coordinate system (eX: -0.5..+0.5 width, eY: -0.78 hairline, 0 eyes, 1.0 chin)
     float2 eyeMid = (face.leftEyeCount >= 3 && face.rightEyeCount >= 3)
         ? 0.5f * (face.leftEyeCenter + face.rightEyeCenter)
-        : (face.faceCenter - face.faceAxisDown * (0.18f * fHA));
+        : (face.faceCenter - face.faceAxisDown * (0.18f * rawFHA));
     float2 eyeMidA = eyeMid * aspect;
-    float2 chinPt = (nC >= 5) ? face.faceContour[mid] : (face.faceCenter + face.faceAxisDown * (0.5f * fHA));
-    float eyeToChinA = max(dot((chinPt * aspect) - eyeMidA, axisDownA), 0.05f);
+    float2 chinPt = (nC >= 5) ? face.faceContour[mid] : (face.faceCenter + face.faceAxisDown * (0.5f * rawFHA));
+    float rawEyeToChinA = max(dot((chinPt * aspect) - eyeMidA, axisDownA), 0.05f);
+
+    // Mouth-opening stabilization: speaking drops chinPt without lengthening the skull.
+    // Compensating jaw drop keeps eY, uY, eyeToChinA and fHA locked to the skull so the neck
+    // and collar do not pump bigger/smaller on every syllable (zero effect when mouth is closed).
+    float mouthOpenA = 0.0f;
+    if (face.innerLipsCount >= 3) {
+        float minLip =  1e9f;
+        float maxLip = -1e9f;
+        for (uint i = 0; i < face.innerLipsCount; i++) {
+            float d = dot((face.innerLips[i] * aspect) - eyeMidA, axisDownA);
+            minLip = min(minLip, d);
+            maxLip = max(maxLip, d);
+        }
+        mouthOpenA = max(0.0f, maxLip - minLip);
+    }
+    float mouthDropA = clamp((mouthOpenA - 0.025f * fWA) * 0.60f, 0.0f, 0.16f * rawEyeToChinA);
+    float eyeToChinA = max(rawEyeToChinA - mouthDropA, 0.05f);
+    float fHA = max(rawFHA - mouthDropA, 0.05f);
+    float2 stableCA = cA - axisDownA * (0.5f * mouthDropA);
+
+    float2 relA = pA - stableCA;
+    float uX = dot(relA, axisRightA) / max(fWA, 0.05f);
+    float uY = dot(relA, axisDownA) / fHA;
+
     float2 relEyeA = pA - eyeMidA;
     float eX = dot(relEyeA, axisRightA) / max(fWA, 0.05f);
     float eY = dot(relEyeA, axisDownA) / eyeToChinA;
 
     // Full-head oval SDF warp mask (lower face polygon smoothly united with upper cranium/hairline dome)
-    // + wide 9-tap soft outer neural background cap
+    // + symmetric face-contour protection + crisp non-dilating Accurate person matte
     float warpBgProtect = 1.0f;
+    float fullHeadSD = 1.0f;
+    float rawContourSD = 1.0f;
+    float faceCore = 0.0f;
     if (nC >= 5) {
-        float rawContourSD = pbPolygonSignedDistance(uv, face.faceContour, nC);
+        rawContourSD = pbPolygonSignedDistance(uv, face.faceContour, nC);
         float2 cranNorm = float2(eX / 0.53f, (eY + 0.26f) / 0.58f);
         float craniumSD = (length(cranNorm) - 1.0f) * (0.52f * faceW);
         float kUnion = max(0.045f * faceW, 1e-4f);
         float hU = clamp(0.5f + 0.5f * (craniumSD - rawContourSD) / kUnion, 0.0f, 1.0f);
-        float fullHeadSD = mix(craniumSD, rawContourSD, hU) - kUnion * hU * (1.0f - hU);
+        fullHeadSD = mix(craniumSD, rawContourSD, hU) - kUnion * hU * (1.0f - hU);
 
         float expand = clamp(u.maskExpand, -1.0f, 1.0f);
         float feather = clamp(u.maskFeather, 0.0f, 1.0f);
@@ -384,28 +408,33 @@ kernel void pb_warp_and_masks(texture2d<float, access::sample> inTex         [[t
             : mix(0.055f, -0.145f, -expand);
         edgeCenter *= faceW;
 
-        // C2-smooth transition width (default 55 => 0.207W, prevents hair-wisp double-edge/foldover)
+        // C2-smooth transition width (default 55 => 0.207W, prevents hair-wisp double-edge & collar notch/foldover)
         float featherW = mix(0.045f, 0.340f, feather) * faceW;
         float sdfMask = 1.0f - pbQuinticStep(edgeCenter - 0.5f * featherW,
                                              edgeCenter + 0.5f * featherW,
                                              fullHeadSD);
 
         if (u.hasPersonMask != 0u) {
-            float mOff = 0.018f;
-            float mDiag = mOff * 0.7071f;
-            float pMatteSoft = personMaskTex.sample(kPBLinearSampler, uv).r * 0.24f
-                             + personMaskTex.sample(kPBLinearSampler, uv + float2( mOff, 0.0f)).r * 0.11f
-                             + personMaskTex.sample(kPBLinearSampler, uv + float2(-mOff, 0.0f)).r * 0.11f
-                             + personMaskTex.sample(kPBLinearSampler, uv + float2(0.0f,  mOff)).r * 0.11f
-                             + personMaskTex.sample(kPBLinearSampler, uv + float2(0.0f, -mOff)).r * 0.11f
-                             + personMaskTex.sample(kPBLinearSampler, uv + float2( mDiag,  mDiag)).r * 0.08f
-                             + personMaskTex.sample(kPBLinearSampler, uv + float2(-mDiag,  mDiag)).r * 0.08f
-                             + personMaskTex.sample(kPBLinearSampler, uv + float2( mDiag, -mDiag)).r * 0.08f
-                             + personMaskTex.sample(kPBLinearSampler, uv + float2(-mDiag, -mDiag)).r * 0.08f;
-            float insideFace = 1.0f - smoothstep(-0.020f * faceW, 0.040f * faceW, fullHeadSD);
-            float bgCap = max(insideFace, smoothstep(0.02f, 0.85f, pMatteSoft));
-            float outerBlend = smoothstep(-0.010f * faceW, 0.140f * faceW, fullHeadSD);
-            warpBgProtect = sdfMask * mix(1.0f, bgCap, outerBlend);
+            // Crisp, non-dilating 5-tap aspect-correct matte (designed for QualityLevelAccurate 2016x1512)
+            float pCenter = personMaskTex.sample(kPBLinearSampler, uv).r;
+            float mOffX = clamp(faceW * 0.022f, 0.0012f, 0.0035f);
+            float mOffY = mOffX * u.aspectRatio;
+            float pSmooth = pCenter * 0.40f
+                          + personMaskTex.sample(kPBLinearSampler, clamp(uv + float2( mOffX, 0.0f), float2(0.0f), float2(1.0f))).r * 0.15f
+                          + personMaskTex.sample(kPBLinearSampler, clamp(uv + float2(-mOffX, 0.0f), float2(0.0f), float2(1.0f))).r * 0.15f
+                          + personMaskTex.sample(kPBLinearSampler, clamp(uv + float2(0.0f,  mOffY), float2(0.0f), float2(1.0f))).r * 0.15f
+                          + personMaskTex.sample(kPBLinearSampler, clamp(uv + float2(0.0f, -mOffY), float2(0.0f), float2(1.0f))).r * 0.15f;
+            float pMatte = pbQuinticStep(0.32f, 0.88f, pCenter) * pbQuinticStep(0.25f, 0.88f, pSmooth);
+
+            // Strictly symmetric face-contour protection: jawline/chin slims evenly regardless of
+            // whether a dark collar or background gap sits immediately outside the contour.
+            float faceContourCore = 1.0f - pbQuinticStep(-0.005f * faceW, 0.025f * faceW, rawContourSD);
+            float innerForehead = (1.0f - pbQuinticStep(0.34f, 0.44f, abs(eX)))
+                                * pbQuinticStep(-0.62f, -0.42f, eY)
+                                * (1.0f - pbQuinticStep(0.05f, 0.25f, eY));
+            faceCore = max(faceContourCore, innerForehead);
+            float personGate = max(faceCore, pMatte);
+            warpBgProtect = sdfMask * personGate;
         } else {
             warpBgProtect = sdfMask;
         }
@@ -577,6 +606,20 @@ kernel void pb_warp_and_masks(texture2d<float, access::sample> inTex         [[t
             float t = 1.0f - smoothstep(0.0f, rR, dR);
             float scale = u.bigEye * 0.085f * fw * t * t;
             totalDisp += -(vR * scale) / aspect;
+        }
+    }
+
+    // Crown-only reverse-sampling guard: prevents hairline/upper-head warps from pulling
+    // background roofs/trees downward while keeping lower-face jawline slimming 100% symmetric.
+    if (u.hasPersonMask != 0u && nC >= 5 && dot(totalDisp, totalDisp) > 1e-10f) {
+        float crownZone = 1.0f - pbQuinticStep(-0.46f, -0.28f, eY);
+        if (crownZone > 0.001f) {
+            float2 midUV = clamp(uv + totalDisp * 0.5f, float2(0.0f), float2(1.0f));
+            float2 endUV = clamp(uv + totalDisp,        float2(0.0f), float2(1.0f));
+            float pMid = personMaskTex.sample(kPBLinearSampler, midUV).r;
+            float pEnd = personMaskTex.sample(kPBLinearSampler, endUV).r;
+            float srcInPerson = pbQuinticStep(0.25f, 0.88f, min(pMid, pEnd));
+            totalDisp *= mix(1.0f, srcInPerson, crownZone);
         }
     }
 

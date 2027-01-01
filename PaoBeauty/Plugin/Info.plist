@@ -17,9 +17,9 @@
 	<key>CFBundlePackageType</key>
 	<string>XPC!</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0.2</string>
+	<string>1.0.3</string>
 	<key>CFBundleVersion</key>
-	<string>3</string>
+	<string>4</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright © 2026 虚空光脸 · PaoBeauty Contributors (MIT License)</string>
 	<key>PlugInKit</key>
@@ -71,7 +71,7 @@
 			<key>uuid</key>
 			<string>E7B34D92-81F5-4A6C-9D20-3F6E1C85A4B8</string>
 			<key>version</key>
-			<string>1.0.2</string>
+			<string>1.0.3</string>
 		</dict>
 	</array>
 	<key>XPCService</key>

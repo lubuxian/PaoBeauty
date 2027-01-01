@@ -52,7 +52,7 @@ bash scripts/build_and_install.sh
 3. 由内而外完成签名（自动优先使用本机 `Apple Development` 证书，否则使用 ad-hoc `-` 签名）。
 4. 安装至 `/Applications/PaoBeauty.app` 并通过 `pluginkit` 完成注册。
 5. 生成并校验 `.moef` 模板，安装至 `$HOME/Movies/Motion Templates.localized/Effects.localized/虚空光脸/PaoBeauty/` 并锁定缩略图。
-6. 编译并运行 `tests/paobeauty_tests.m` 全部 51 项算法、渲染与更新器单元测试。
+6. 编译并运行 `tests/paobeauty_tests.m` 全部 60 项算法、渲染与更新器单元测试。
 
 安装完成后，请完全退出并重启 Final Cut Pro（`Command + Q`），即可在 **效果 → 虚空光脸 → PaoBeauty** 中找到插件。
 

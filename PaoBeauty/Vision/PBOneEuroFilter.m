@@ -59,6 +59,28 @@ static inline simd_float2 PBFilterPoint(PBScalarFilterState *stX,
     return simd_make_float2(fx, fy);
 }
 
+static inline simd_float2 PBHeadAnchor(PBFaceData f, simd_float2 fallbackCenter) {
+    if (f.hasPupils) {
+        return 0.5f * (f.leftPupil + f.rightPupil);
+    }
+    if (f.leftEyeCount >= 3 && f.rightEyeCount >= 3) {
+        simd_float2 sum = simd_make_float2(0.0f, 0.0f);
+        uint32_t count = 0;
+        for (uint32_t i = 0; i < f.leftEyeCount; i++) {
+            sum += f.leftEye[i];
+            count++;
+        }
+        for (uint32_t i = 0; i < f.rightEyeCount; i++) {
+            sum += f.rightEye[i];
+            count++;
+        }
+        if (count > 0) {
+            return sum / (float)count;
+        }
+    }
+    return fallbackCenter;
+}
+
 #define PB_POINT_FILTER_SLOTS ( \
     PB_MAX_ALL_POINTS + PB_MAX_CONTOUR + \
     PB_MAX_EYEBROW * 2 + PB_MAX_EYE * 2 + \
@@ -77,15 +99,21 @@ static inline simd_float2 PBFilterPoint(PBScalarFilterState *stX,
     double _prevTimeSec;
     simd_float2 _prevBoxCenter;
     simd_float2 _prevBoxSize;
+    simd_float2 _prevHeadAnchor;
     PBFaceData _cachedFace;
     NSUInteger _resetCount;
+    BOOL _hadRecentNoFace;
+    double _lastNoFaceTimeSec;
+    BOOL _reacquireActive;
+    float _reacquireElapsed;
+    float _reacquireWeight;
 }
 @end
 
 @implementation PBOneEuroFilter
 
 - (instancetype)init {
-    return [self initWithMinCutoff:1.2f beta:0.04f dCutoff:1.0f];
+    return [self initWithMinCutoff:1.2f beta:2.0f dCutoff:1.5f];
 }
 
 - (instancetype)initWithMinCutoff:(float)minCutoff
@@ -108,6 +136,10 @@ static inline simd_float2 PBFilterPoint(PBScalarFilterState *stX,
     return _resetCount;
 }
 
+- (float)reacquireWeight {
+    return _reacquireWeight;
+}
+
 - (void)reset {
     memset(_xStates, 0, sizeof(_xStates));
     memset(_yStates, 0, sizeof(_yStates));
@@ -119,16 +151,39 @@ static inline simd_float2 PBFilterPoint(PBScalarFilterState *stX,
     _prevTimeSec = 0.0;
     _prevBoxCenter = simd_make_float2(0.0f, 0.0f);
     _prevBoxSize = simd_make_float2(0.0f, 0.0f);
+    _prevHeadAnchor = simd_make_float2(0.0f, 0.0f);
+    _hadRecentNoFace = NO;
+    _lastNoFaceTimeSec = 0.0;
+    _reacquireActive = NO;
+    _reacquireElapsed = 0.0f;
+    _reacquireWeight = 1.0f;
     _resetCount++;
 }
 
 - (PBFaceData)filterFace:(PBFaceData)raw
                   atTime:(CMTime)time
                  enabled:(BOOL)enabled {
-    if (!enabled || !raw.hasFace) {
+    if (!enabled) {
+        if (_hasPrev || _hadRecentNoFace || _reacquireActive) {
+            [self reset];
+        }
+        return raw;
+    }
+    if (!raw.hasFace) {
         if (_hasPrev) {
             [self reset];
         }
+        if (CMTIME_IS_NUMERIC(time)) {
+            _hadRecentNoFace = YES;
+            _lastNoFaceTimeSec = CMTimeGetSeconds(time);
+            _reacquireWeight = 0.0f;
+        } else {
+            _hadRecentNoFace = NO;
+            _lastNoFaceTimeSec = 0.0;
+            _reacquireWeight = 1.0f;
+        }
+        _reacquireActive = NO;
+        _reacquireElapsed = 0.0f;
         return raw;
     }
 
@@ -137,6 +192,7 @@ static inline simd_float2 PBFilterPoint(PBScalarFilterState *stX,
                                              0.5f * (raw.boundingBoxUV.y + raw.boundingBoxUV.w));
     simd_float2 boxSize = simd_make_float2(raw.boundingBoxUV.z - raw.boundingBoxUV.x,
                                            raw.boundingBoxUV.w - raw.boundingBoxUV.y);
+    simd_float2 headAnchor = PBHeadAnchor(raw, boxCenter);
 
     BOOL shouldReset = NO;
     float dt = 1.0f / 30.0f;
@@ -179,7 +235,27 @@ static inline simd_float2 PBFilterPoint(PBScalarFilterState *stX,
     }
 
     if (shouldReset) {
+        BOOL sequentialFromNoFace = _hadRecentNoFace && isfinite(t) &&
+                                    (t - _lastNoFaceTimeSec) > kPBSameTimeEpsilon &&
+                                    (t - _lastNoFaceTimeSec) <= kPBMaxStepSeconds;
+        float reacquireInitDt = sequentialFromNoFace ? (float)fmax(t - _lastNoFaceTimeSec, 1e-3) : 0.0f;
+
         [self reset];
+
+        if (sequentialFromNoFace) {
+            _reacquireActive = YES;
+            _reacquireElapsed = reacquireInitDt;
+            float s = fminf(1.0f, fmaxf(0.0f, _reacquireElapsed / 0.16f));
+            _reacquireWeight = s * s * (3.0f - 2.0f * s);
+            if (s >= 1.0f) {
+                _reacquireActive = NO;
+            }
+        } else {
+            _reacquireActive = NO;
+            _reacquireElapsed = 0.0f;
+            _reacquireWeight = 1.0f;
+        }
+
         // Seed every scalar/point filter state with the reset frame so the very next
         // sequential frame starts smoothing immediately instead of passing raw through.
         float seedDt = 1.0f / 30.0f;
@@ -226,8 +302,25 @@ static inline simd_float2 PBFilterPoint(PBScalarFilterState *stX,
         _prevTimeSec = isfinite(t) ? t : 0.0;
         _prevBoxCenter = boxCenter;
         _prevBoxSize = boxSize;
+        _prevHeadAnchor = headAnchor;
         _hasPrev = YES;
         return raw;
+    }
+
+    // Rigid-body translation feedforward anchored to skull-rigid eye midpoint:
+    // fast camera/head pans track frame-1 translation with near-zero lag, while close-up
+    // mouth-opening drops boxCenter/chin without falsely shifting the entire face filter.
+    simd_float2 headDelta = headAnchor - _prevHeadAnchor;
+    float headMove = simd_length(headDelta);
+    if (headMove > 0.0025f) {
+        float tMove = fminf(1.0f, fmaxf(0.0f, (headMove - 0.0025f) / (0.0070f - 0.0025f)));
+        float panFollow = tMove * tMove * (3.0f - 2.0f * tMove);
+        float shiftX = headDelta.x * panFollow;
+        float shiftY = headDelta.y * panFollow;
+        for (NSUInteger s = 0; s < PB_POINT_FILTER_SLOTS; s++) {
+            if (_xStates[s].initialized) _xStates[s].xPrev += shiftX;
+            if (_yStates[s].initialized) _yStates[s].xPrev += shiftY;
+        }
     }
 
     PBFaceData out = raw;
@@ -269,13 +362,23 @@ static inline simd_float2 PBFilterPoint(PBScalarFilterState *stX,
                                      dt, _minCutoff, _beta, _dCutoff);
     out.boundingBoxUV = simd_make_float4(bMin.x, bMin.y, bMax.x, bMax.y);
 
-    out.yawRadians  = PBFilterScalar(&_yawState,  raw.yawRadians,  dt, _minCutoff, _beta, _dCutoff);
+    out.yawRadians  = PBFilterScalar(&_yawState,  raw.yawRadians,  dt, 1.5f, 0.0f, 1.5f);
     out.rollRadians = PBFilterScalar(&_rollState, raw.rollRadians, dt, _minCutoff, _beta, _dCutoff);
     out.confidence  = PBFilterScalar(&_confState, raw.confidence,  dt, _minCutoff, _beta, _dCutoff);
+
+    if (_reacquireActive) {
+        _reacquireElapsed += dt;
+        float s = fminf(1.0f, fmaxf(0.0f, _reacquireElapsed / 0.16f));
+        _reacquireWeight = s * s * (3.0f - 2.0f * s);
+        if (s >= 1.0f) {
+            _reacquireActive = NO;
+        }
+    }
 
     _prevTimeSec = t;
     _prevBoxCenter = simd_make_float2(0.5f * (bMin.x + bMax.x), 0.5f * (bMin.y + bMax.y));
     _prevBoxSize = simd_make_float2(bMax.x - bMin.x, bMax.y - bMin.y);
+    _prevHeadAnchor = PBHeadAnchor(out, _prevBoxCenter);
     _cachedFace = out;
     _hasPrev = YES;
     return out;

@@ -278,6 +278,81 @@ static void PBTest1EuroAndGeometry(void) {
              (unsigned long)resetsBeforeJumpScale, (unsigned long)filter.resetCount,
              rJumpScale.faceContour[8].y, fJumpScale.faceContour[8].y]);
 
+    // Fast head motion (0.75 UV/s = +0.025 UV/frame at 30fps) must track with low lag
+    [filter reset];
+    PBFaceData fMove = f0;
+    PBFaceData rMove = [filter filterFace:fMove atTime:CMTimeMake(100, 30) enabled:YES];
+    for (int k = 1; k <= 5; k++) {
+        fMove.boundingBoxUV.x += 0.025f;
+        fMove.boundingBoxUV.z += 0.025f;
+        fMove.leftPupil.x += 0.025f;
+        fMove.rightPupil.x += 0.025f;
+        for (uint32_t i = 0; i < fMove.contourCount; i++) {
+            fMove.faceContour[i].x += 0.025f;
+        }
+        rMove = [filter filterFace:fMove atTime:CMTimeMake(100 + k, 30) enabled:YES];
+    }
+    float motionLag = fabsf(rMove.leftPupil.x - fMove.leftPupil.x);
+    PBCheck(motionLag < 0.005f, "one_euro.fast_motion_low_lag",
+            [NSString stringWithFormat:@"lag=%.4f (expect < 0.0050)", motionLag]);
+
+    // Quantized yaw step (-0.79 -> -1.57 rad) & sequential NO_FACE -> FACE reacquire must glide smoothly
+    {
+        [filter reset];
+        PBFaceData fYaw = f0;
+        fYaw.yawRadians = -0.79f;
+        for (int k = 0; k < 5; k++) {
+            [filter filterFace:fYaw atTime:CMTimeMake(k, 30) enabled:YES];
+        }
+        fYaw.yawRadians = -1.57f;
+        float yawWts[7];
+        for (int k = 0; k < 7; k++) {
+            PBFaceData rf = [filter filterFace:fYaw atTime:CMTimeMake(5 + k, 30) enabled:YES];
+            PBComputeDerivedFaceGeometry(&rf);
+            yawWts[k] = rf.faceWeight;
+        }
+        BOOL yawMono = (yawWts[0] > 0.15f && yawWts[0] < 0.92f) && (yawWts[6] < 0.15f);
+        for (int k = 1; k < 7; k++) {
+            if (yawWts[k] > yawWts[k - 1] + 1e-4f) yawMono = NO;
+        }
+
+        // Test B: NO_FACE -> sequential FACE fade-in vs non-sequential reset (1.0 immediately)
+        PBFaceData noFace;
+        memset(&noFace, 0, sizeof(noFace));
+        [filter filterFace:noFace atTime:CMTimeMake(30, 30) enabled:YES];
+        PBFaceData fBackFace = f0;
+        fBackFace.yawRadians = 0.0f;
+        [filter filterFace:fBackFace atTime:CMTimeMake(31, 30) enabled:YES];
+        float w1 = filter.reacquireWeight;
+        float wLast = w1;
+        for (int k = 2; k <= 8; k++) {
+            [filter filterFace:fBackFace atTime:CMTimeMake(30 + k, 30) enabled:YES];
+            wLast = filter.reacquireWeight;
+        }
+        [filter reset];
+        float wReset = filter.reacquireWeight;
+        PBCheck(yawMono && w1 > 0.0f && w1 < 0.35f && wLast > 0.99f && wReset == 1.0f,
+                "one_euro.yaw_step_and_reacquire_smooth",
+                [NSString stringWithFormat:@"yaw=[%.2f,%.2f,%.2f,%.2f] reacq1=%.2f reacqEnd=%.2f reset=%.2f",
+                 yawWts[0], yawWts[1], yawWts[2], yawWts[6], w1, wLast, wReset]);
+    }
+
+    // Close-up mouth opening drops bbox bottom & chin while eyes stay fixed: must NOT trigger pan feedforward
+    {
+        [filter reset];
+        PBFaceData fClosed = f0;
+        [filter filterFace:fClosed atTime:CMTimeMake(200, 30) enabled:YES];
+        PBFaceData fOpen = fClosed;
+        fOpen.boundingBoxUV.w += 0.03f;
+        fOpen.faceContour[8].y += 0.03f;
+        PBFaceData rOpen = [filter filterFace:fOpen atTime:CMTimeMake(201, 30) enabled:YES];
+        float eyeShift = fabsf(rOpen.leftPupil.y - fClosed.leftPupil.y);
+        float chinDelta = fabsf(rOpen.faceContour[8].y - fClosed.faceContour[8].y);
+        PBCheck(eyeShift < 1e-4f && chinDelta < 0.022f,
+                "one_euro.mouth_open_no_false_pan_feedforward",
+                [NSString stringWithFormat:@"eyeShift=%.5f chinDelta=%.4f (expect <0.022)", eyeShift, chinDelta]);
+    }
+
     // 2. 1D Laplacian contour smoothing anchors & bump/hollow direction
     PBFaceData g = PBMakeRealisticFace();
     PBCheck(simd_length(g.smoothedContour[0] - g.faceContour[0]) < 1e-5f, "contour.anchor_left_temple", @"Start anchored");
@@ -302,6 +377,35 @@ static void PBTest1EuroAndGeometry(void) {
     PBComputeDerivedFaceGeometry(&lowConf);
     PBCheck(lowConf.faceWeight < 0.01f, "geometry.low_confidence_attenuated",
             [NSString stringWithFormat:@"Expected ~0, got %f", lowConf.faceWeight]);
+
+    // 4. Two-stage ROI box mapping back to full-frame normalized coordinates
+    CGRect fullExt = CGRectMake(0.0, 0.0, 1920.0, 1080.0);
+    CGRect roiPx = CGRectMake(640.0, 320.0, 480.0, 480.0);
+    CGRect localBox = CGRectMake(0.25, 0.25, 0.50, 0.50);
+    CGRect mapped = PBMapROIBoxToFullNormalized(localBox, roiPx, fullExt);
+    BOOL mapOK = fabs(mapped.origin.x - (760.0 / 1920.0)) < 1e-5 &&
+                 fabs(mapped.origin.y - (440.0 / 1080.0)) < 1e-5 &&
+                 fabs(mapped.size.width - (240.0 / 1920.0)) < 1e-5 &&
+                 fabs(mapped.size.height - (240.0 / 1080.0)) < 1e-5;
+    PBCheck(mapOK, "vision.roi_box_mapping_exact",
+            [NSString stringWithFormat:@"mapped=(%.5f,%.5f,%.5f,%.5f)",
+             mapped.origin.x, mapped.origin.y, mapped.size.width, mapped.size.height]);
+
+    // 5. Landmark plausibility guard accepts upright face, rejects upside-down & collapsed landmarks
+    PBFaceData inverted = g;
+    inverted.rollRadians = 0.0f;
+    inverted.faceContour[8].y = 0.22f; // Above eye line (0.415) in top-down UV
+    PBFaceData collapsed = g;
+    collapsed.faceContour[0] = simd_make_float2(0.46f, 0.50f);
+    collapsed.faceContour[16] = simd_make_float2(0.54f, 0.50f); // spanW=0.08 / boxW=0.40 = 0.20 < 0.35
+    PBCheck(PBIsFaceLandmarksPlausible(&g) &&
+            !PBIsFaceLandmarksPlausible(&inverted) &&
+            !PBIsFaceLandmarksPlausible(&collapsed),
+            "vision.landmark_plausibility_rejects_inverted_and_collapsed",
+            [NSString stringWithFormat:@"upright=%d inverted=%d collapsed=%d",
+             PBIsFaceLandmarksPlausible(&g),
+             PBIsFaceLandmarksPlausible(&inverted),
+             PBIsFaceLandmarksPlausible(&collapsed)]);
 }
 
 static void PBTestBeautyAlgorithms(PBMetalRenderer *renderer, id<MTLDevice> device) {
@@ -503,7 +607,158 @@ static void PBTestBeautyAlgorithms(PBMetalRenderer *renderer, id<MTLDevice> devi
     int nearBgDiff = abs((int)out[(140 * w + 62) * 4 + 1] - (int)src[(140 * w + 62) * 4 + 1]);
     PBCheck(ok && nearBgDiff == 0, "algo.person_matte_locks_background_at_100",
             [NSString stringWithFormat:@"nearBgDiff=%d", nearBgDiff]);
+
+    // F2b. Strict non-dilating edge: marker just 6px outside matte (x=70, inside fullHeadSD feather) stays 0
+    for (size_t y = 90; y < 190; y++) {
+        src[(y * w + 70) * 4 + 0] = 240;
+        src[(y * w + 70) * 4 + 1] = 10;
+        src[(y * w + 70) * 4 + 2] = 240;
+    }
+    [inTex replaceRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0 withBytes:src bytesPerRow:bpr];
+    p = PBBeautyParamsDefault();
+    p.slimFace = 100.0f; p.smallFace = 100.0f; p.hairline = 50.0f;
+    ok = [renderer renderFromTexture:inTex toTexture:outTex deviceRegistryID:device.registryID
+                              params:p face:&face personMatteBytes:matte matteWidth:w matteHeight:h error:&err];
+    [outTex getBytes:out bytesPerRow:bpr fromRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0];
+    int nearEdgeBgDiff = abs((int)out[(140 * w + 70) * 4 + 0] - (int)src[(140 * w + 70) * 4 + 0])
+                       + abs((int)out[(140 * w + 70) * 4 + 2] - (int)src[(140 * w + 70) * 4 + 2]);
+    PBCheck(ok && nearEdgeBgDiff == 0, "algo.person_matte_strict_zero_bleed_near_edge",
+            [NSString stringWithFormat:@"nearEdgeBgDiff=%d", nearEdgeBgDiff]);
+
+    // F2c. Crown reverse-sampling guard: bright green background stripe 2px above matte top (y=54, matte starts at row 56)
+    // must NOT be pulled downward onto foreground hair-crown rows (y=58..60)
+    for (size_t x = 90; x < 166; x++) {
+        src[(54 * w + x) * 4 + 0] = 0;
+        src[(54 * w + x) * 4 + 1] = 255;
+        src[(54 * w + x) * 4 + 2] = 0;
+    }
+    [inTex replaceRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0 withBytes:src bytesPerRow:bpr];
+    p = PBBeautyParamsDefault();
+    p.smallFace = 100.0f; p.hairline = 50.0f; p.upperCourt = 50.0f;
+    ok = [renderer renderFromTexture:inTex toTexture:outTex deviceRegistryID:device.registryID
+                              params:p face:&face personMatteBytes:matte matteWidth:w matteHeight:h error:&err];
+    [outTex getBytes:out bytesPerRow:bpr fromRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0];
+    int bgGrab = 0;
+    for (size_t y = 58; y <= 60; y++) {
+        size_t idx = (y * w + 128) * 4;
+        int dg = (int)out[idx + 1] - (int)src[idx + 1];
+        if (dg > 8) bgGrab += dg;
+    }
+    PBCheck(ok && bgGrab == 0, "algo.person_matte_no_reverse_bg_grab",
+            [NSString stringWithFormat:@"bgGrab=%d", bgGrab]);
     free(matte);
+
+    // F2d. Symmetric jawline protection with asymmetric collar matte:
+    // Left jaw has matte=0 immediately outside contour (background gap); right jaw has matte=255 (dark collar).
+    // Both left and right jawline skin pixels just inside contour must warp symmetrically!
+    uint8_t *asymMatte = calloc(w * h, 1);
+    for (size_t y = 0; y < h; y++) {
+        for (size_t x = 0; x < w; x++) {
+            float u = (x + 0.5f) / (float)w;
+            float v = (y + 0.5f) / (float)h;
+            // Left side ends tightly near x=0.40 (background gap), right side extends wide to x=0.80 (collar)
+            if (u >= 0.40f && u <= 0.80f && v >= 0.22f && v <= 0.85f) {
+                asymMatte[y * w + x] = 255u;
+            }
+        }
+    }
+    // Paint symmetric vertical marker stripes just inside left & right jawline (row 176 -> v=0.69; contour at x=0.38 & 0.62)
+    // Put stripes at x=101 (u=0.396, matte=0!) and x=155 (u=0.607, matte=255!)
+    uint8_t *jawSrc = calloc(h, bpr);
+    memcpy(jawSrc, src, h * bpr);
+    for (size_t y = 160; y < 190; y++) {
+        jawSrc[(y * w + 101) * 4 + 0] = 0; jawSrc[(y * w + 101) * 4 + 1] = 255; jawSrc[(y * w + 101) * 4 + 2] = 0;
+        jawSrc[(y * w + 155) * 4 + 0] = 0; jawSrc[(y * w + 155) * 4 + 1] = 255; jawSrc[(y * w + 155) * 4 + 2] = 0;
+        // Background marker outside left jaw at x=80 (u=0.314, matte=0 & outside faceContour)
+        jawSrc[(y * w + 80) * 4 + 0] = 255; jawSrc[(y * w + 80) * 4 + 1] = 0; jawSrc[(y * w + 80) * 4 + 2] = 255;
+    }
+    [inTex replaceRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0 withBytes:jawSrc bytesPerRow:bpr];
+    p = PBBeautyParamsDefault();
+    p.slimFace = 80.0f; p.jawline = 80.0f;
+    ok = [renderer renderFromTexture:inTex toTexture:outTex deviceRegistryID:device.registryID
+                              params:p face:&face personMatteBytes:asymMatte matteWidth:w matteHeight:h error:&err];
+    [outTex getBytes:out bytesPerRow:bpr fromRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0];
+    int leftJawDiff = 0, rightJawDiff = 0;
+    for (size_t dx = 0; dx < 8; dx++) {
+        size_t lIdx = (176 * w + (98 + dx)) * 4;
+        size_t rIdx = (176 * w + (158 - dx)) * 4;
+        leftJawDiff  += abs((int)out[lIdx + 1] - (int)jawSrc[lIdx + 1]);
+        rightJawDiff += abs((int)out[rIdx + 1] - (int)jawSrc[rIdx + 1]);
+    }
+    int leftBgOut = abs((int)out[(176 * w + 80) * 4 + 0] - (int)jawSrc[(176 * w + 80) * 4 + 0]);
+    BOOL symOK = ok && leftJawDiff > 120 && rightJawDiff > 120 &&
+                 abs(leftJawDiff - rightJawDiff) <= (int)(0.25f * MAX(leftJawDiff, rightJawDiff)) &&
+                 leftBgOut == 0;
+    PBCheck(symOK, "algo.jawline_symmetric_with_asymmetric_collar",
+            [NSString stringWithFormat:@"leftJaw=%d rightJaw=%d leftBgOut=%d", leftJawDiff, rightJawDiff, leftBgOut]);
+    free(jawSrc);
+    free(asymMatte);
+
+    // F2c. Mouth-opening stabilization keeps mid-cheek & below-chin neck stable across speech
+    {
+        uint8_t *mSrc = calloc(h, bpr);
+        memcpy(mSrc, src, h * bpr);
+        for (size_t x = 96; x <= 160; x++) {
+            // Mid-cheek horizontal marker (y = 148) and below-chin neck marker (y = 226, below open chin y=217)
+            mSrc[(148 * w + x) * 4 + 0] = 20;  mSrc[(148 * w + x) * 4 + 1] = 240; mSrc[(148 * w + x) * 4 + 2] = 20;
+            mSrc[(226 * w + x) * 4 + 0] = 250; mSrc[(226 * w + x) * 4 + 1] = 240; mSrc[(226 * w + x) * 4 + 2] = 20;
+        }
+        [inTex replaceRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0 withBytes:mSrc bytesPerRow:bpr];
+
+        PBFaceData fClosed = face;
+        fClosed.innerLips[1].y = 0.680f;
+        fClosed.innerLips[3].y = 0.690f;
+        fClosed.faceContour[8].y = 0.80f;
+        fClosed.boundingBoxUV.w = 0.82f;
+        PBComputeDerivedFaceGeometry(&fClosed);
+
+        PBFaceData fOpen = face;
+        fOpen.innerLips[1].y = 0.650f;
+        fOpen.innerLips[3].y = 0.740f;
+        fOpen.faceContour[8].y = 0.848f;
+        fOpen.boundingBoxUV.w = 0.868f;
+        PBComputeDerivedFaceGeometry(&fOpen);
+
+        p = PBBeautyParamsDefault();
+        p.smallFace = 32.0f; p.slimFace = 33.0f; p.jawline = 30.0f;
+        p.shortFace = 13.0f; p.midCourt = 39.0f; p.lowerCourt = 10.0f;
+        p.maskFeather = 55.0f;
+
+        uint8_t *outClosed = calloc(h, bpr);
+        BOOL okC = [renderer renderFromTexture:inTex toTexture:outTex deviceRegistryID:device.registryID
+                                        params:p face:&fClosed error:&err];
+        [outTex getBytes:outClosed bytesPerRow:bpr fromRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0];
+        BOOL okO = [renderer renderFromTexture:inTex toTexture:outTex deviceRegistryID:device.registryID
+                                        params:p face:&fOpen error:&err];
+        [outTex getBytes:out bytesPerRow:bpr fromRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0];
+
+        double cheekDiff = 0.0, neckDiff = 0.0;
+        int nPx = 0;
+        for (size_t x = 100; x <= 156; x++) {
+            for (size_t y = 146; y <= 150; y++) {
+                size_t i = (y * w + x) * 4;
+                cheekDiff += (abs((int)out[i] - (int)outClosed[i]) +
+                              abs((int)out[i+1] - (int)outClosed[i+1]) +
+                              abs((int)out[i+2] - (int)outClosed[i+2])) / 3.0;
+            }
+            for (size_t y = 224; y <= 228; y++) {
+                size_t i = (y * w + x) * 4;
+                neckDiff += (abs((int)out[i] - (int)outClosed[i]) +
+                             abs((int)out[i+1] - (int)outClosed[i+1]) +
+                             abs((int)out[i+2] - (int)outClosed[i+2])) / 3.0;
+            }
+            nPx += 5;
+        }
+        cheekDiff /= nPx;
+        neckDiff /= nPx;
+        PBCheck(okC && okO && cheekDiff < 0.5 && neckDiff < 12.0,
+                "algo.mouth_open_neck_stability",
+                [NSString stringWithFormat:@"cheekDiff=%.2f (<0.5) neckDiff=%.2f (<12.0)", cheekDiff, neckDiff]);
+        free(outClosed);
+        free(mSrc);
+    }
+
+    [inTex replaceRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0 withBytes:src bytesPerRow:bpr];
 
     // F3. Bidirectional 遮罩扩展 (-80 shrink vs +80 expand) changes warp coverage near outer cheek
     // Paint a sharp vertical stripe at x=82 (u=0.322, just inside outer left cheek contour)

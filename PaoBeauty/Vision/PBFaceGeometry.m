@@ -107,7 +107,7 @@ void PBComputeDerivedFaceGeometry(PBFaceData *face) {
 
     // Side-profile (yaw) & confidence smooth attenuation weight
     float absYaw = fabsf(face->yawRadians);
-    float yawWeight = 1.0f - PBSmoothstep(0.65f, 1.15f, absYaw);
+    float yawWeight = 1.0f - PBSmoothstep(0.85f, 1.25f, absYaw);
     float confWeight = PBSmoothstep(0.25f, 0.65f, face->confidence);
     face->faceWeight = fmaxf(0.0f, fminf(1.0f, yawWeight * confWeight));
 
@@ -169,4 +169,45 @@ void PBComputeDerivedFaceGeometry(PBFaceData *face) {
     for (uint32_t i = n; i < PB_MAX_CONTOUR; i++) {
         face->smoothedContour[i] = simd_make_float2(0.0f, 0.0f);
     }
+}
+
+CGRect PBMapROIBoxToFullNormalized(CGRect roiLocalBox, CGRect roiPx, CGRect fullExtent) {
+    if (fullExtent.size.width <= 1e-6 || fullExtent.size.height <= 1e-6 ||
+        roiPx.size.width <= 0.0 || roiPx.size.height <= 0.0) {
+        return CGRectZero;
+    }
+    CGFloat x = (roiPx.origin.x - fullExtent.origin.x + roiLocalBox.origin.x * roiPx.size.width) / fullExtent.size.width;
+    CGFloat y = (roiPx.origin.y - fullExtent.origin.y + roiLocalBox.origin.y * roiPx.size.height) / fullExtent.size.height;
+    CGFloat w = (roiLocalBox.size.width * roiPx.size.width) / fullExtent.size.width;
+    CGFloat h = (roiLocalBox.size.height * roiPx.size.height) / fullExtent.size.height;
+    return CGRectMake(x, y, w, h);
+}
+
+bool PBIsFaceLandmarksPlausible(const PBFaceData *face) {
+    if (!face || !face->hasFace ||
+        face->contourCount < 5 ||
+        face->leftEyeCount < 3 ||
+        face->rightEyeCount < 3) {
+        return false;
+    }
+    float boxW = face->boundingBoxUV.z - face->boundingBoxUV.x;
+    float boxH = face->boundingBoxUV.w - face->boundingBoxUV.y;
+    if (!isfinite(boxW) || !isfinite(boxH) || boxW <= 1e-4f || boxH <= 1e-4f) {
+        return false;
+    }
+    float spanW = simd_length(face->faceContour[face->contourCount - 1] - face->faceContour[0]);
+    if (!isfinite(spanW) || (spanW / boxW) < 0.35f) {
+        return false;
+    }
+    float eyeMidY = 0.5f * (PBMeanPoint(face->leftEye, face->leftEyeCount).y +
+                            PBMeanPoint(face->rightEye, face->rightEyeCount).y);
+    float chinY = face->faceContour[face->contourCount / 2].y;
+    if (!isfinite(eyeMidY) || !isfinite(chinY)) {
+        return false;
+    }
+    // For near-upright faces (|roll| < 1.0 rad), chin must sit cleanly below eyes in top-down UV.
+    if (fabsf(face->rollRadians) < 1.0f && (chinY - eyeMidY) < 0.15f * boxH) {
+        return false;
+    }
+    return true;
 }

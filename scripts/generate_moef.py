@@ -26,7 +26,7 @@ DROP_ZONE_SRC = Path(
 )
 
 PLUGIN_UUID = "E7B34D92-81F5-4A6C-9D20-3F6E1C85A4B8"
-PLUGIN_VERSION = "1.0.2"
+PLUGIN_VERSION = "1.0.3"
 
 MOEF_XML = f"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE ozxmlscene>
@@ -271,7 +271,7 @@ MOEF_XML = f"""<?xml version="1.0" encoding="UTF-8"?>
 \t\t\t\t\t\t<parameter name="时域防抖平滑" id="301" flags="12901679120" default="1" value="1" />
 \t\t\t\t\t\t<parameter name="调试视图" id="302" flags="12901744656" default="0" value="0" />
 \t\t\t\t\t\t<parameter name="插件版本" id="303" flags="12901744656">
-\t\t\t\t\t\t\t<text>v1.0.2（点击下方检查更新）</text>
+\t\t\t\t\t\t\t<text>v1.0.3（点击下方检查更新）</text>
 \t\t\t\t\t\t</parameter>
 \t\t\t\t\t\t<parameter name="检查 / 一键更新" id="304" />
 \t\t\t\t\t</parameter>

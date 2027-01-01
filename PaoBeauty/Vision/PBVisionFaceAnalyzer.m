@@ -10,6 +10,10 @@
 #import <string.h>
 
 static const CGFloat kPBVisionMaxDimension = 960.0;
+static const CGFloat kPBVisionROIFaceMinPx = 160.0;
+static const CGFloat kPBVisionROIPadScale = 3.0;
+static const CGFloat kPBVisionROIMinSidePx = 220.0;
+static const CGFloat kPBVisionROITargetDim = 512.0;
 
 static inline simd_float2 PBVisionPointToMetalUV(CGPoint pt, CGRect box) {
     float vx = (float)(box.origin.x + pt.x * box.size.width);
@@ -57,6 +61,45 @@ static VNFaceObservation * _Nullable PBSelectPrimaryFace(NSArray<VNFaceObservati
     return best;
 }
 
+static PBFaceData PBExtractFaceDataFromObservation(VNFaceObservation *face, CGRect mappedBox) {
+    PBFaceData data;
+    memset(&data, 0, sizeof(data));
+    if (!face) {
+        return data;
+    }
+    data.hasFace = 1;
+    data.confidence = face.confidence;
+    data.yawRadians = face.yaw ? face.yaw.floatValue : 0.0f;
+    data.rollRadians = face.roll ? face.roll.floatValue : 0.0f;
+    data.boundingBoxUV = simd_make_float4((float)CGRectGetMinX(mappedBox),
+                                          (float)(1.0 - CGRectGetMaxY(mappedBox)),
+                                          (float)CGRectGetMaxX(mappedBox),
+                                          (float)(1.0 - CGRectGetMinY(mappedBox)));
+
+    VNFaceLandmarks2D *lm = face.landmarks;
+    if (lm) {
+        data.allPointCount = PBCopyRegion(lm.allPoints, mappedBox, data.allPoints, PB_MAX_ALL_POINTS);
+        data.contourCount = PBCopyRegion(lm.faceContour, mappedBox, data.faceContour, PB_MAX_CONTOUR);
+        data.leftEyebrowCount = PBCopyRegion(lm.leftEyebrow, mappedBox, data.leftEyebrow, PB_MAX_EYEBROW);
+        data.rightEyebrowCount = PBCopyRegion(lm.rightEyebrow, mappedBox, data.rightEyebrow, PB_MAX_EYEBROW);
+        data.leftEyeCount = PBCopyRegion(lm.leftEye, mappedBox, data.leftEye, PB_MAX_EYE);
+        data.rightEyeCount = PBCopyRegion(lm.rightEye, mappedBox, data.rightEye, PB_MAX_EYE);
+        data.noseCount = PBCopyRegion(lm.nose, mappedBox, data.nose, PB_MAX_NOSE);
+        data.noseCrestCount = PBCopyRegion(lm.noseCrest, mappedBox, data.noseCrest, PB_MAX_NOSE_CREST);
+        data.outerLipsCount = PBCopyRegion(lm.outerLips, mappedBox, data.outerLips, PB_MAX_OUTER_LIPS);
+        data.innerLipsCount = PBCopyRegion(lm.innerLips, mappedBox, data.innerLips, PB_MAX_INNER_LIPS);
+
+        if (lm.leftPupil && lm.leftPupil.pointCount > 0 &&
+            lm.rightPupil && lm.rightPupil.pointCount > 0 &&
+            lm.leftPupil.normalizedPoints && lm.rightPupil.normalizedPoints) {
+            data.leftPupil = PBVisionPointToMetalUV(lm.leftPupil.normalizedPoints[0], mappedBox);
+            data.rightPupil = PBVisionPointToMetalUV(lm.rightPupil.normalizedPoints[0], mappedBox);
+            data.hasPupils = 1;
+        }
+    }
+    return data;
+}
+
 @interface PBVisionFaceAnalyzer ()
 @property (nonatomic, strong) CIContext *ciContext;
 @property (nonatomic, strong) PBOneEuroFilter *stabilizer;
@@ -80,7 +123,7 @@ static VNFaceObservation * _Nullable PBSelectPrimaryFace(NSArray<VNFaceObservati
         } else {
             _ciContext = [CIContext contextWithOptions:opts];
         }
-        _stabilizer = [[PBOneEuroFilter alloc] initWithMinCutoff:1.2f beta:0.04f dCutoff:1.0f];
+        _stabilizer = [[PBOneEuroFilter alloc] initWithMinCutoff:1.2f beta:2.0f dCutoff:1.5f];
     }
     return self;
 }
@@ -141,7 +184,7 @@ static VNFaceObservation * _Nullable PBSelectPrimaryFace(NSArray<VNFaceObservati
     _latestPersonMatteWidth = 0;
     _latestPersonMatteHeight = 0;
 
-    if (!surface) {
+    if (!surface || !_ciContext) {
         if (error) {
             *error = [NSError errorWithDomain:@"com.cosmosfilm.paobeauty.vision"
                                          code:-1
@@ -151,8 +194,35 @@ static VNFaceObservation * _Nullable PBSelectPrimaryFace(NSArray<VNFaceObservati
         return data;
     }
 
-    CGImageRef cgImage = [self createVisionCGImageFromIOSurface:surface];
+    CIImage *fullCI = [CIImage imageWithIOSurface:surface
+                                          options:@{kCIImageColorSpace: NSNull.null}];
+    CGRect fullExtent = fullCI.extent;
+    if (CGRectIsEmpty(fullExtent) || !isfinite(fullExtent.size.width) || !isfinite(fullExtent.size.height)) {
+        if (error) {
+            *error = [NSError errorWithDomain:@"com.cosmosfilm.paobeauty.vision"
+                                         code:-2
+                                     userInfo:@{NSLocalizedDescriptionKey: @"Failed to materialize IOSurface into RGBA8 CGImage for Vision."}];
+        }
+        [_stabilizer reset];
+        return data;
+    }
+
+    CIImage *stage1CI = fullCI;
+    CGRect stage1Extent = fullExtent;
+    CGFloat maxDim = MAX(fullExtent.size.width, fullExtent.size.height);
+    if (maxDim > kPBVisionMaxDimension && maxDim > 0.0) {
+        CGFloat scale = kPBVisionMaxDimension / maxDim;
+        stage1CI = [fullCI imageByApplyingTransform:CGAffineTransformMakeScale(scale, scale)];
+        stage1Extent = CGRectIntegral(stage1CI.extent);
+    }
+
+    CGColorSpaceRef srgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGImageRef cgImage = [_ciContext createCGImage:stage1CI
+                                           fromRect:stage1Extent
+                                             format:kCIFormatRGBA8
+                                         colorSpace:srgb];
     if (!cgImage) {
+        CGColorSpaceRelease(srgb);
         if (error) {
             *error = [NSError errorWithDomain:@"com.cosmosfilm.paobeauty.vision"
                                          code:-2
@@ -170,7 +240,7 @@ static VNFaceObservation * _Nullable PBSelectPrimaryFace(NSArray<VNFaceObservati
     VNGeneratePersonSegmentationRequest *segRequest = nil;
     if (generatePersonMatte) {
         segRequest = [[VNGeneratePersonSegmentationRequest alloc] init];
-        segRequest.qualityLevel = VNGeneratePersonSegmentationRequestQualityLevelFast;
+        segRequest.qualityLevel = VNGeneratePersonSegmentationRequestQualityLevelAccurate;
         segRequest.outputPixelFormat = kCVPixelFormatType_OneComponent8;
         [requests addObject:segRequest];
     }
@@ -183,6 +253,7 @@ static VNFaceObservation * _Nullable PBSelectPrimaryFace(NSArray<VNFaceObservati
     CGImageRelease(cgImage);
 
     if (!ok) {
+        CGColorSpaceRelease(srgb);
         if (error) {
             *error = visionError;
         }
@@ -192,14 +263,14 @@ static VNFaceObservation * _Nullable PBSelectPrimaryFace(NSArray<VNFaceObservati
 
     NSArray<VNFaceObservation *> *results = request.results;
     if (results.count == 0) {
-        [_stabilizer reset];
-        return data;
+        CGColorSpaceRelease(srgb);
+        return [_stabilizer filterFace:data atTime:time enabled:stabilize];
     }
 
     VNFaceObservation *face = PBSelectPrimaryFace(results);
     if (!face) {
-        [_stabilizer reset];
-        return data;
+        CGColorSpaceRelease(srgb);
+        return [_stabilizer filterFace:data atTime:time enabled:stabilize];
     }
 
     if (segRequest) {
@@ -225,41 +296,98 @@ static VNFaceObservation * _Nullable PBSelectPrimaryFace(NSArray<VNFaceObservati
         }
     }
 
-    CGRect box = face.boundingBox;
-    data.hasFace = 1;
-    data.confidence = face.confidence;
-    data.yawRadians = face.yaw ? face.yaw.floatValue : 0.0f;
-    data.rollRadians = face.roll ? face.roll.floatValue : 0.0f;
-    data.boundingBoxUV = simd_make_float4((float)CGRectGetMinX(box),
-                                          (float)(1.0 - CGRectGetMaxY(box)),
-                                          (float)CGRectGetMaxX(box),
-                                          (float)(1.0 - CGRectGetMinY(box)));
+    CGRect stage1Box = face.boundingBox;
+    PBFaceData rawStage1 = PBExtractFaceDataFromObservation(face, stage1Box);
+    PBFaceData selectedRaw = rawStage1;
+    BOOL havePlausible = NO;
 
-    VNFaceLandmarks2D *lm = face.landmarks;
-    if (lm) {
-        data.allPointCount = PBCopyRegion(lm.allPoints, box, data.allPoints, PB_MAX_ALL_POINTS);
-        data.contourCount = PBCopyRegion(lm.faceContour, box, data.faceContour, PB_MAX_CONTOUR);
-        data.leftEyebrowCount = PBCopyRegion(lm.leftEyebrow, box, data.leftEyebrow, PB_MAX_EYEBROW);
-        data.rightEyebrowCount = PBCopyRegion(lm.rightEyebrow, box, data.rightEyebrow, PB_MAX_EYEBROW);
-        data.leftEyeCount = PBCopyRegion(lm.leftEye, box, data.leftEye, PB_MAX_EYE);
-        data.rightEyeCount = PBCopyRegion(lm.rightEye, box, data.rightEye, PB_MAX_EYE);
-        data.noseCount = PBCopyRegion(lm.nose, box, data.nose, PB_MAX_NOSE);
-        data.noseCrestCount = PBCopyRegion(lm.noseCrest, box, data.noseCrest, PB_MAX_NOSE_CREST);
-        data.outerLipsCount = PBCopyRegion(lm.outerLips, box, data.outerLips, PB_MAX_OUTER_LIPS);
-        data.innerLipsCount = PBCopyRegion(lm.innerLips, box, data.innerLips, PB_MAX_INNER_LIPS);
+    // Stage-2 high-res ROI refiner for small/medium/wide-shot faces (< 160px in Stage 1).
+    // Eliminates Vision 180-degree landmark flips & box jumps with 0ms overhead on close-up A-roll.
+    CGFloat stage1MinPx = MIN(stage1Box.size.width * stage1Extent.size.width,
+                              stage1Box.size.height * stage1Extent.size.height);
+    if (stage1MinPx < kPBVisionROIFaceMinPx) {
+        CGFloat cx = fullExtent.origin.x + CGRectGetMidX(stage1Box) * fullExtent.size.width;
+        CGFloat cy = fullExtent.origin.y + CGRectGetMidY(stage1Box) * fullExtent.size.height;
+        CGFloat maxFullDim = MAX(fullExtent.size.width, fullExtent.size.height);
+        CGFloat side = MAX(MAX(stage1Box.size.width * fullExtent.size.width,
+                               stage1Box.size.height * fullExtent.size.height) * kPBVisionROIPadScale,
+                           kPBVisionROIMinSidePx);
+        side = MIN(side, maxFullDim);
+        CGRect roiPx = CGRectIntersection(fullExtent,
+                                          CGRectIntegral(CGRectMake(cx - side * 0.5, cy - side * 0.5, side, side)));
+        if (roiPx.size.width >= 32.0 && roiPx.size.height >= 32.0) {
+            CIImage *cropCI = [[fullCI imageByCroppingToRect:roiPx]
+                               imageByApplyingTransform:CGAffineTransformMakeTranslation(-roiPx.origin.x, -roiPx.origin.y)];
+            CGFloat roiScale = kPBVisionROITargetDim / MAX(roiPx.size.width, roiPx.size.height);
+            cropCI = [cropCI imageByApplyingTransform:CGAffineTransformMakeScale(roiScale, roiScale)];
+            CGRect roiScaledExtent = CGRectIntegral(cropCI.extent);
+            CGImageRef cgRoi = [_ciContext createCGImage:cropCI
+                                                fromRect:roiScaledExtent
+                                                  format:kCIFormatRGBA8
+                                              colorSpace:srgb];
+            if (cgRoi) {
+                VNDetectFaceLandmarksRequest *roiReq = [[VNDetectFaceLandmarksRequest alloc] init];
+                roiReq.revision = VNDetectFaceLandmarksRequestRevision3;
+                roiReq.constellation = VNRequestFaceLandmarksConstellation76Points;
+                VNImageRequestHandler *roiHandler = [[VNImageRequestHandler alloc] initWithCGImage:cgRoi
+                                                                                       orientation:kCGImagePropertyOrientationUp
+                                                                                           options:@{}];
+                BOOL roiOK = [roiHandler performRequests:@[roiReq] error:nil];
+                CGImageRelease(cgRoi);
 
-        if (lm.leftPupil && lm.leftPupil.pointCount > 0 &&
-            lm.rightPupil && lm.rightPupil.pointCount > 0 &&
-            lm.leftPupil.normalizedPoints && lm.rightPupil.normalizedPoints) {
-            data.leftPupil = PBVisionPointToMetalUV(lm.leftPupil.normalizedPoints[0], box);
-            data.rightPupil = PBVisionPointToMetalUV(lm.rightPupil.normalizedPoints[0], box);
-            data.hasPupils = 1;
+                if (roiOK && roiReq.results.count > 0) {
+                    CGFloat targetCX = CGRectGetMidX(stage1Box);
+                    CGFloat targetCY = CGRectGetMidY(stage1Box);
+                    CGFloat maxDist = 0.55 * MAX(stage1Box.size.width, stage1Box.size.height);
+                    VNFaceObservation *bestFace2 = nil;
+                    CGRect bestMapped = CGRectZero;
+                    CGFloat bestDist = 1e9;
+                    for (VNFaceObservation *cand in roiReq.results) {
+                        CGRect mb = PBMapROIBoxToFullNormalized(cand.boundingBox, roiPx, fullExtent);
+                        CGFloat d = hypot(CGRectGetMidX(mb) - targetCX, CGRectGetMidY(mb) - targetCY);
+                        if (d <= maxDist && d < bestDist) {
+                            bestDist = d;
+                            bestFace2 = cand;
+                            bestMapped = mb;
+                        }
+                    }
+                    if (bestFace2) {
+                        PBFaceData refinedRaw = PBExtractFaceDataFromObservation(bestFace2, bestMapped);
+                        PBFaceData refinedCheck = refinedRaw;
+                        PBComputeDerivedFaceGeometry(&refinedCheck);
+                        if (PBIsFaceLandmarksPlausible(&refinedCheck)) {
+                            selectedRaw = refinedRaw;
+                            havePlausible = YES;
+                        }
+                    }
+                }
+            }
         }
     }
 
+    CGColorSpaceRelease(srgb);
+
+    if (!havePlausible) {
+        PBFaceData stage1Check = rawStage1;
+        PBComputeDerivedFaceGeometry(&stage1Check);
+        if (PBIsFaceLandmarksPlausible(&stage1Check)) {
+            selectedRaw = rawStage1;
+            havePlausible = YES;
+        }
+    }
+
+    if (!havePlausible) {
+        PBFaceData emptyData;
+        memset(&emptyData, 0, sizeof(emptyData));
+        return [_stabilizer filterFace:emptyData atTime:time enabled:stabilize];
+    }
+
     // Apply 1-Euro temporal stabilization before computing derived anchors & smoothed contour
-    PBFaceData stabilized = [_stabilizer filterFace:data atTime:time enabled:stabilize];
+    PBFaceData stabilized = [_stabilizer filterFace:selectedRaw atTime:time enabled:stabilize];
     PBComputeDerivedFaceGeometry(&stabilized);
+    if (stabilize && stabilized.hasFace) {
+        stabilized.faceWeight *= _stabilizer.reacquireWeight;
+    }
     return stabilized;
 }
 

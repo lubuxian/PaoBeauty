@@ -18,6 +18,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @property (nonatomic, readonly) BOOL hasState;
 @property (nonatomic, readonly) NSUInteger resetCount;
+@property (nonatomic, readonly) float reacquireWeight;
 
 - (instancetype)initWithMinCutoff:(float)minCutoff
                              beta:(float)beta
